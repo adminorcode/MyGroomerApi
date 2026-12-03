@@ -62,7 +62,7 @@ const petBody = (extra = {}) => ({
     size: 'small',
     age_years: 3,
     weight_kg: 8.5,
-    notes: 'Gosta de carinho',
+    vaccination_status: 'up_to_date',
     ...extra,
 })
 const insertBooking = (id, values) => pool.query(
@@ -103,8 +103,8 @@ before(async () => {
         [ids.offer, ids.provider, serviceId, ids.otherOffer, ids.otherProvider],
     )
     await pool.query(
-        `INSERT INTO pets(id, owner_id, name, species, breed, size, age_years, notes) VALUES
-         ($1,$2,'Luna','dog','SRD','small',3,'Gosta de carinho'),
+        `INSERT INTO pets(id, owner_id, name, species, breed, size, age_years) VALUES
+         ($1,$2,'Luna','dog','SRD','small',3),
          ($3,$2,'Thor','dog','Poodle','medium',5,NULL)`,
         [ids.pet, ids.tutor, ids.barePet],
     )
@@ -181,7 +181,7 @@ test('AC-02 a AC-07 ficha, anamnese, nota e histórico', async () => {
     assert.equal(data.pet.breed, 'SRD')
     assert.equal(data.pet.size, 'small')
     assert.equal(data.pet.age_years, 3)
-    assert.equal(data.pet.notes, 'Gosta de carinho')
+    assert.equal('notes' in data.pet, false)
     assert.equal(data.pet.photo_url, null)
     assert.equal(data.history.some(item => item.booking_id === ids.confirmed), false)
     assert.equal(data.history.some(item => item.booking_id === ids.otherPetCompleted), false)
@@ -205,43 +205,41 @@ test('AC-02 a AC-07 ficha, anamnese, nota e histórico', async () => {
     assert.deepEqual(quiet.body.data.history, [])
     assert.deepEqual(quiet.body.data.notes, [])
 
-    const anamnesis = {
-        allergies: '  Pólen  ',
-        medications: 'Apoquel',
-        health_conditions: 'Otite',
-        vaccination_up_to_date: true,
-        behavior: 'Ansioso',
-        special_care: 'Secador baixo',
-    }
-    const savedPet = await request(`/pets/${ids.pet}`, 'PATCH', petBody(anamnesis), tutorToken)
+    const care = { nothing_to_report: false, items: [
+        { kind: 'other', detail: 'Comportamento: Ansioso' },
+        { kind: 'medication', detail: 'Apoquel' },
+        { kind: 'allergy', detail: '  Pólen  ' },
+    ] }
+    const savedPet = await request(`/pets/${ids.pet}`, 'PATCH', petBody({ care }), tutorToken)
     assert.equal(savedPet.status, 200, JSON.stringify(savedPet.body))
-    assert.equal(savedPet.body.data.allergies, 'Pólen')
+    assert.deepEqual(savedPet.body.data.care.items.map(item => item.kind), ['allergy', 'medication', 'other'])
+    assert.equal(savedPet.body.data.care.items[0].detail, 'Pólen')
     const readPet = await request(`/pets/${ids.pet}`, 'GET', undefined, tutorToken)
-    assert.equal(readPet.body.data.medications, 'Apoquel')
-    assert.equal(readPet.body.data.vaccination_up_to_date, true)
-    const tooLong = await request(`/pets/${ids.pet}`, 'PATCH', petBody({ allergies: 'a'.repeat(501) }), tutorToken)
+    assert.equal(readPet.body.data.vaccination_status, 'up_to_date')
+    assert.deepEqual(readPet.body.data.care, savedPet.body.data.care)
+    const tooLong = await request(`/pets/${ids.pet}`, 'PATCH', petBody({ care: { items: [{ kind: 'allergy', detail: 'a'.repeat(501) }] } }), tutorToken)
     assert.equal(tooLong.status, 400)
-    assert.equal(tooLong.body.errors.some(error => error.field === 'allergies' && error.message === 'A anamnese deve ter no máximo 500 caracteres'), true)
+    assert.equal(tooLong.body.errors.some(error => error.field === 'care.items.0.detail' && error.message === 'O detalhe deve ter no máximo 500 caracteres'), true)
+    const noVaccination = await request(`/pets/${ids.pet}`, 'PATCH', petBody({ vaccination_status: undefined }), tutorToken)
+    assert.equal(noVaccination.status, 400)
+    assert.equal(noVaccination.body.errors.some(error => error.field === 'vaccination_status' && error.message === 'Informe a vacinação'), true)
     const cleared = await request(`/pets/${ids.pet}`, 'PATCH', petBody({
-        allergies: '   ',
-        medications: 'Apoquel',
-        health_conditions: 'Otite',
-        vaccination_up_to_date: false,
-        behavior: 'Ansioso',
-        special_care: 'Secador baixo',
+        vaccination_status: 'not_up_to_date',
+        care: { items: [{ kind: 'medication', detail: 'Apoquel' }] },
     }), tutorToken)
     assert.equal(cleared.status, 200, JSON.stringify(cleared.body))
-    assert.equal(cleared.body.data.allergies, null)
-    assert.equal(cleared.body.data.vaccination_up_to_date, false)
+    assert.deepEqual(cleared.body.data.care, { nothing_to_report: false, items: [{ kind: 'medication', detail: 'Apoquel' }] })
+    assert.equal(cleared.body.data.vaccination_status, 'not_up_to_date')
 
     const filled = await profile(ids.pending)
-    assert.equal(filled.body.data.anamnesis.allergies, null)
-    assert.equal(filled.body.data.anamnesis.medications, 'Apoquel')
-    assert.equal(filled.body.data.anamnesis.vaccination_up_to_date, false)
+    assert.deepEqual(filled.body.data.anamnesis, {
+        vaccination_status: 'not_up_to_date',
+        nothing_to_report: false,
+        items: [{ kind: 'medication', detail: 'Apoquel' }],
+    })
 
     const bare = await profile(ids.otherPetCompleted)
-    assert.equal(bare.body.data.anamnesis.allergies, null)
-    assert.equal(bare.body.data.anamnesis.behavior, null)
+    assert.deepEqual(bare.body.data.anamnesis, { vaccination_status: null, nothing_to_report: false, items: [] })
     assert.deepEqual(bare.body.data.notes, [])
 
     const created = await saveNote(ids.pending, secretNote)

@@ -176,3 +176,70 @@ test('offer updates reject nonpositive prices and ownership changes', () => {
     assert.equal(updateProviderServiceSchema.safeParse({price:1,provider_id:'another-provider'}).success, false)
     assert.equal(updateProviderServiceSchema.safeParse({price:85}).success, true)
 })
+
+const validPet = (extra = {}) => ({
+    name: 'Thor', species: 'dog', breed: 'SRD', size: 'medium', age_years: 4, weight_kg: 12.5,
+    vaccination_status: 'up_to_date', ...extra,
+})
+const petIssues = (body) => {
+    const { savePetSchema } = require('../dist/modules/pet/pet.schemas')
+    const result = savePetSchema.safeParse(body)
+    return result.success ? [] : result.error.issues.map(issue => ({ field: issue.path.join('.'), message: issue.message }))
+}
+
+test('pet vaccination status is required with three answers', () => {
+    const { savePetSchema } = require('../dist/modules/pet/pet.schemas')
+    const { vaccination_status, ...withoutVaccination } = validPet()
+    for (const body of [withoutVaccination, validPet({ vaccination_status: null }), validPet({ vaccination_status: 'yes' }), validPet({ vaccination_status: true })]) {
+        assert.deepEqual(petIssues(body), [{ field: 'vaccination_status', message: 'Informe a vacinação' }])
+    }
+    for (const status of ['up_to_date', 'not_up_to_date', 'unknown']) {
+        assert.equal(savePetSchema.safeParse(validPet({ vaccination_status: status })).data.vaccination_status, status)
+    }
+})
+
+test('pet care items follow the plan 054 rules', () => {
+    const { savePetSchema } = require('../dist/modules/pet/pet.schemas')
+    assert.equal(savePetSchema.parse(validPet()).care, undefined)
+    const parsed = savePetSchema.parse(validPet({ care: { items: [
+        { kind: 'dryer_stress', detail: '   ' },
+        { kind: 'allergy', detail: '  Shampoo com perfume  ' },
+        { kind: 'stranger_agitation' },
+    ] } }))
+    assert.deepEqual(parsed.care, { nothing_to_report: false, items: [
+        { kind: 'dryer_stress', detail: null },
+        { kind: 'allergy', detail: 'Shampoo com perfume' },
+        { kind: 'stranger_agitation', detail: null },
+    ] })
+    assert.deepEqual(savePetSchema.parse(validPet({ care: { nothing_to_report: true } })).care, { nothing_to_report: true, items: [] })
+    assert.deepEqual(savePetSchema.parse(validPet({ care: { nothing_to_report: true, items: [] } })).care, { nothing_to_report: true, items: [] })
+
+    assert.deepEqual(petIssues(validPet({ care: { items: [{ kind: 'allergy', detail: 'Pólen' }, { kind: 'allergy', detail: 'Frango' }] } })),
+        [{ field: 'care.items.1.kind', message: 'Cada cuidado pode aparecer só uma vez' }])
+    for (const [kind, message] of [['allergy', 'Informe qual alergia'], ['medication', 'Informe o remédio'], ['other', 'Informe o que o profissional precisa saber']]) {
+        assert.deepEqual(petIssues(validPet({ care: { items: [{ kind, detail: '   ' }] } })), [{ field: 'care.items.0.detail', message }])
+        assert.deepEqual(petIssues(validPet({ care: { items: [{ kind }] } })), [{ field: 'care.items.0.detail', message }])
+    }
+    assert.deepEqual(petIssues(validPet({ care: { items: [{ kind: 'other', detail: 'a'.repeat(501) }] } })),
+        [{ field: 'care.items.0.detail', message: 'O detalhe deve ter no máximo 500 caracteres' }])
+    assert.equal(petIssues(validPet({ care: { items: [{ kind: 'other', detail: ` ${'a'.repeat(500)} ` }] } })).length, 0)
+    assert.deepEqual(petIssues(validPet({ care: { nothing_to_report: true, items: [{ kind: 'dryer_stress' }] } })),
+        [{ field: 'care.nothing_to_report', message: 'Com "Nada a informar", não marque nenhum cuidado' }])
+    assert.equal(petIssues(validPet({ care: { items: [{ kind: 'bath_fear' }] } }))[0].field, 'care.items.0.kind')
+    const legacy = savePetSchema.parse(validPet({ notes: 'x', allergies: 'y', vaccination_up_to_date: true }))
+    for (const key of ['notes', 'allergies', 'vaccination_up_to_date']) assert.equal(key in legacy, false, key)
+})
+
+test('pet care reads follow the order of the kind table', () => {
+    const { presentCare } = require('../dist/modules/pet/pet.service')
+    const care = presentCare(false, [
+        { kind: 'other', detail: 'Observações: x' },
+        { kind: 'senior_special_care', detail: null },
+        { kind: 'allergy', detail: 'Pólen' },
+        { kind: 'medication', detail: 'Apoquel' },
+        { kind: 'stranger_agitation', detail: null },
+        { kind: 'dryer_stress', detail: null },
+    ])
+    assert.deepEqual(care.items.map(item => item.kind), ['allergy', 'dryer_stress', 'stranger_agitation', 'medication', 'senior_special_care', 'other'])
+    assert.deepEqual(presentCare(true, []), { nothing_to_report: true, items: [] })
+})

@@ -6,12 +6,25 @@ import { categories, services } from '../modules/catalog/catalog.table'
 import { conversations, messages } from '../modules/conversation/conversation.table'
 import { professionalTypes, providerProfessionalTypes } from '../modules/professional-type/professional-type.table'
 import { providerServices, providerWeekdays, providers } from '../modules/provider/provider.table'
+import { petCareItems, pets } from '../modules/pet/pet.table'
 import { reviews } from '../modules/review/review.table'
 import { transactions } from '../modules/payout/transaction.table'
 import { assertLocalTestDatabase } from '../config/runtime.config'
 import { withDatabaseTransaction } from './database'
 
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const tinyGif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
+/**
+ * Pet de demonstração com cuidados no formato da migração 025: vacinação sem resposta e os textos
+ * antigos convertidos em itens (o `other` junta comportamento, condições e observações, rotulados).
+ * Serve ao caso de edição de pet migrado (plano 054, AC-08). Os itens só entram quando o pet é criado.
+ */
+const migratedPetCare = [
+    ['allergy', 'Frango'],
+    ['medication', 'Apoquel, 1 comprimido pela manhã'],
+    ['other', 'Comportamento: Fica arisco no começo\nCondições de saúde: Otite recorrente\nObservações: Tosa na tesoura'],
+] as const
 export const seedLocal = async () => {
     assertLocalTestDatabase()
     const password = await hash('admin', 10)
@@ -31,6 +44,13 @@ export const seedLocal = async () => {
                     role = EXCLUDED.role
             `)
         }
+        // Equipe de demonstração (plano 058): decide os pedidos de validação pelas rotas /admin.
+        // Não sobrescreve um admin@email.com que já exista com outro id.
+        await execute(client, sql`
+            INSERT INTO ${users}(id,name,email,password,role,email_verified_at)
+            VALUES (${id(70)},'Equipe de Teste','admin@email.com',${password},'admin',NOW())
+            ON CONFLICT DO NOTHING
+        `)
         await execute(client, sql`
             INSERT INTO ${providers}(id,user_id,is_verified,payout_method,momo_number,momo_provider,total_jobs_completed,service_area)
             VALUES (${id(3)},${id(2)},true,'mobile_money','000000000','mtn',3,'Demonstracao local')
@@ -126,6 +146,21 @@ export const seedLocal = async () => {
             INSERT INTO ${transactions}(id,booking_id,customer_user_id,provider_user_id,amount,transaction_type,transaction_status)
             VALUES (${id(41)},${id(23)},${id(1)},${id(2)},72,'payout','completed') ON CONFLICT DO NOTHING
         `)
+        const insertedPet = await execute<{ id: string }>(client, sql`
+            INSERT INTO ${pets}(id, owner_id, name, species, breed, size, age_years, weight_kg, photo_url)
+            VALUES (${id(60)}, ${id(1)}, 'Josefino', 'dog', 'SRD', 'small', 4, 8.5, ${tinyGif})
+            ON CONFLICT (id) DO NOTHING
+            RETURNING ${pets.id}
+        `)
+        if (insertedPet.rowCount) {
+            for (const [kind, detail] of migratedPetCare) {
+                await execute(client, sql`
+                    INSERT INTO ${petCareItems}(pet_id, kind, detail)
+                    VALUES (${id(60)}, ${kind}, ${detail})
+                    ON CONFLICT (pet_id, kind) DO NOTHING
+                `)
+            }
+        }
         console.log('Local demonstration data ready; existing records preserved. No payment was created or sent.')
     })
 }

@@ -20,11 +20,23 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
   process.exit(1)
 }
 const name = url.pathname.replace(/^\//, '')
-if (name !== 'mygroomer_dev' && name !== 'mygroomer_e2e') {
+if (name !== 'mygroomer_dev' && !/^mygroomer_e2e(?:_[1-9]\d?)?$/.test(name)) {
   console.error('A API de ponta a ponta só aceita o Postgres local de desenvolvimento')
   process.exit(1)
 }
-url.pathname = '/mygroomer_e2e'
+// E2E_SLOT=<n> isola um agente: banco mygroomer_e2e_<n> (porta vem de PORT).
+const slot = process.env.E2E_SLOT
+if (slot && !/^[1-9]\d?$/.test(slot)) {
+  console.error('E2E_SLOT inválido')
+  process.exit(1)
+}
+url.pathname = slot ? `/mygroomer_e2e_${slot}` : '/mygroomer_e2e'
+// Cada slot usa um índice próprio do Redis, para o cache (e o flush do reset) não vazar entre pilhas.
+if (slot && process.env.REDIS_URL) {
+  const redis = new URL(process.env.REDIS_URL)
+  redis.pathname = `/${slot}`
+  process.env.REDIS_URL = redis.toString()
+}
 process.env.DATABASE_URL = url.toString()
 
 const child = spawn(process.execPath, ['dist/server.js'], { stdio: 'inherit', env: process.env })

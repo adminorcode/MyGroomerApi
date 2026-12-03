@@ -186,7 +186,7 @@ test('provider menu keeps size, type and active state visible only when publishe
         size: 'medium',
         age_years: 3,
         weight_kg: 4.5,
-        notes: 'Teste de serviço inativo',
+        vaccination_status: 'up_to_date',
     }, tutor)
     assert.equal(pet.status, 201)
     const refusedBooking = await request('/bookings', 'POST', {

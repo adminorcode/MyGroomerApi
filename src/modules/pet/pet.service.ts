@@ -1,8 +1,10 @@
 import { randomUUID } from 'crypto'
+import { inArray } from 'drizzle-orm'
 import { PoolClient } from 'pg'
 import { col, execute, sql } from '../../shared/db/drizzle'
-import { Pet, SavePetInput } from './pet.types'
-import { pets } from './pet.table'
+import { withTransaction } from '../../shared/db/transaction'
+import { PET_CARE_KINDS, Pet, PetCare, PetCareItem, PetCareKind, SavePetInput, VaccinationStatus } from './pet.types'
+import { petCareItems, pets } from './pet.table'
 
 type PetRow = {
     id: string
@@ -12,28 +14,58 @@ type PetRow = {
     breed: string
     size: Pet['size']
     age_years: number
-    notes: string | null
     photo_url: string | null
     photo_id: string | null
     weight_kg: string | number | null
-    allergies: string | null
-    medications: string | null
-    health_conditions: string | null
-    vaccination_up_to_date: boolean | null
-    behavior: string | null
-    special_care: string | null
+    vaccination_status: string | null
+    care_nothing_to_report: boolean
     created_at: Date
     updated_at: Date
 }
 
+type CareItemRow = { pet_id: string, kind: string, detail: string | null }
+
 const petColumns = sql`
     ${pets.id}, ${pets.owner_id}, ${pets.name}, ${pets.species}, ${pets.breed}, ${pets.size},
-    ${pets.age_years}, ${pets.notes}, ${pets.photo_url}, ${pets.photo_id}, ${pets.weight_kg},
-    ${pets.allergies}, ${pets.medications}, ${pets.health_conditions}, ${pets.vaccination_up_to_date},
-    ${pets.behavior}, ${pets.special_care}, ${pets.created_at}, ${pets.updated_at}
+    ${pets.age_years}, ${pets.photo_url}, ${pets.photo_id}, ${pets.weight_kg},
+    ${pets.vaccination_status}, ${pets.care_nothing_to_report}, ${pets.created_at}, ${pets.updated_at}
 `
 
-const present = (row: PetRow): Pet => {
+const kindOrder = (kind: string) => {
+    const index = PET_CARE_KINDS.indexOf(kind as PetCareKind)
+    return index === -1 ? PET_CARE_KINDS.length : index
+}
+
+export const asVaccinationStatus = (value: string | null): VaccinationStatus | null =>
+    value === 'up_to_date' || value === 'not_up_to_date' || value === 'unknown' ? value : null
+
+/** Monta `care` no formato de leitura, com os itens na ordem da tabela de tipos. */
+export const presentCare = (nothingToReport: boolean, rows: Array<Pick<CareItemRow, 'kind' | 'detail'>>): PetCare => ({
+    nothing_to_report: Boolean(nothingToReport),
+    items: rows
+        .filter(row => PET_CARE_KINDS.includes(row.kind as PetCareKind))
+        .sort((a, b) => kindOrder(a.kind) - kindOrder(b.kind))
+        .map((row): PetCareItem => ({ kind: row.kind as PetCareKind, detail: row.detail })),
+})
+
+/** Itens de cuidado agrupados por pet. Usado pelas leituras do tutor e da ficha do profissional. */
+export const loadCareItems = async (petIds: string[], client?: PoolClient): Promise<Map<string, CareItemRow[]>> => {
+    const grouped = new Map<string, CareItemRow[]>()
+    if (!petIds.length) return grouped
+    const result = await execute<CareItemRow>(client, sql`
+        SELECT ${petCareItems.pet_id}, ${petCareItems.kind}, ${petCareItems.detail}
+        FROM ${petCareItems}
+        WHERE ${inArray(petCareItems.pet_id, petIds)}
+    `)
+    for (const row of result.rows) {
+        const list = grouped.get(row.pet_id) ?? []
+        list.push(row)
+        grouped.set(row.pet_id, list)
+    }
+    return grouped
+}
+
+const present = (row: PetRow, items: CareItemRow[] = []): Pet => {
     const weight = row.weight_kg == null || row.weight_kg === '' ? null : Number(row.weight_kg)
     return {
         id: row.id,
@@ -43,19 +75,29 @@ const present = (row: PetRow): Pet => {
         breed: row.breed,
         size: row.size,
         age_years: row.age_years,
-        notes: row.notes,
         photo_url: row.photo_url,
         photo_id: row.photo_id,
         has_photo: Boolean(row.photo_id || row.photo_url?.trim()),
         weight_kg: weight != null && Number.isFinite(weight) ? weight : null,
-        allergies: row.allergies,
-        medications: row.medications,
-        health_conditions: row.health_conditions,
-        vaccination_up_to_date: row.vaccination_up_to_date,
-        behavior: row.behavior,
-        special_care: row.special_care,
+        vaccination_status: asVaccinationStatus(row.vaccination_status),
+        care: presentCare(row.care_nothing_to_report, items),
         created_at: row.created_at,
         updated_at: row.updated_at,
+    }
+}
+
+const presentRows = async (rows: PetRow[], client?: PoolClient): Promise<Pet[]> => {
+    const items = await loadCareItems(rows.map(row => row.id), client)
+    return rows.map(row => present(row, items.get(row.id)))
+}
+
+const replaceCareItems = async (client: PoolClient, petId: string, care: PetCare) => {
+    await execute(client, sql`DELETE FROM ${petCareItems} WHERE ${petCareItems.pet_id} = ${petId}`)
+    for (const item of care.items) {
+        await execute(client, sql`
+            INSERT INTO ${petCareItems} (pet_id, kind, detail)
+            VALUES (${petId}, ${item.kind}, ${item.detail})
+        `)
     }
 }
 
@@ -64,20 +106,25 @@ export const petHasPhoto = (pet: Pick<Pet, 'has_photo' | 'photo_url' | 'photo_id
 
 export const insertPet = async (ownerId: string, input: SavePetInput): Promise<Pet | null> => {
     const photoId = input.photo ? randomUUID() : null
-    const result = await execute<PetRow>(undefined, sql`
-        INSERT INTO ${pets} (
-            owner_id, name, species, breed, size, age_years, notes, weight_kg,
-            photo, photo_mime, photo_id,
-            allergies, medications, health_conditions, vaccination_up_to_date, behavior, special_care
-        )
-        VALUES (
-            ${ownerId}, ${input.name}, ${input.species}, ${input.breed}, ${input.size}, ${input.age_years}, ${input.notes}, ${input.weight_kg},
-            ${input.photo?.bytes ?? null}, ${input.photo?.mime_type ?? null}, ${photoId},
-            ${input.allergies}, ${input.medications}, ${input.health_conditions}, ${input.vaccination_up_to_date}, ${input.behavior}, ${input.special_care}
-        )
-        RETURNING ${petColumns}
-    `)
-    return result.rows[0] ? present(result.rows[0]) : null
+    const care = input.care
+    return withTransaction(async client => {
+        const result = await execute<PetRow>(client, sql`
+            INSERT INTO ${pets} (
+                owner_id, name, species, breed, size, age_years, weight_kg,
+                photo, photo_mime, photo_id, vaccination_status, care_nothing_to_report
+            )
+            VALUES (
+                ${ownerId}, ${input.name}, ${input.species}, ${input.breed}, ${input.size}, ${input.age_years}, ${input.weight_kg},
+                ${input.photo?.bytes ?? null}, ${input.photo?.mime_type ?? null}, ${photoId},
+                ${input.vaccination_status}, ${care.nothing_to_report}
+            )
+            RETURNING ${petColumns}
+        `)
+        const row = result.rows[0]
+        if (!row) return null
+        await replaceCareItems(client, row.id, care)
+        return (await presentRows([row], client))[0] ?? null
+    })
 }
 
 export const listPetsByOwner = async (ownerId: string): Promise<Pet[]> => {
@@ -86,7 +133,7 @@ export const listPetsByOwner = async (ownerId: string): Promise<Pet[]> => {
         WHERE ${pets.owner_id} = ${ownerId}
         ORDER BY ${pets.created_at} DESC, ${pets.name} ASC
     `)
-    return result.rows.map(present)
+    return presentRows(result.rows)
 }
 
 export const findPetForOwner = async (petId: string, ownerId: string, client?: PoolClient, lock = false): Promise<Pet | null> => {
@@ -95,34 +142,39 @@ export const findPetForOwner = async (petId: string, ownerId: string, client?: P
         SELECT ${petColumns} FROM ${pets}
         WHERE ${pets.id} = ${petId} AND ${pets.owner_id} = ${ownerId}${share}
     `)
-    return result.rows[0] ? present(result.rows[0]) : null
+    return (await presentRows(result.rows, client))[0] ?? null
 }
 
+/**
+ * O PATCH grava o formulário inteiro: os itens e a marcação "Nada a informar" são substituídos na mesma
+ * transação. `care` ausente grava sem itens e sem marcação (README do 054, AC-03; diverge do BACKEND.md).
+ */
 export const updatePetForOwner = async (petId: string, ownerId: string, input: SavePetInput): Promise<Pet | null> => {
     const photoId = input.photo ? randomUUID() : null
-    const result = await execute<PetRow>(undefined, sql`
-        UPDATE ${pets}
-        SET ${col(pets.name)} = ${input.name},
-            ${col(pets.species)} = ${input.species},
-            ${col(pets.breed)} = ${input.breed},
-            ${col(pets.size)} = ${input.size},
-            ${col(pets.age_years)} = ${input.age_years},
-            ${col(pets.notes)} = ${input.notes},
-            ${col(pets.weight_kg)} = ${input.weight_kg},
-            ${col(pets.photo)} = COALESCE(${input.photo?.bytes ?? null}, ${pets.photo}),
-            ${col(pets.photo_mime)} = COALESCE(${input.photo?.mime_type ?? null}, ${pets.photo_mime}),
-            ${col(pets.photo_id)} = COALESCE(${photoId}, ${pets.photo_id}),
-            ${col(pets.allergies)} = ${input.allergies},
-            ${col(pets.medications)} = ${input.medications},
-            ${col(pets.health_conditions)} = ${input.health_conditions},
-            ${col(pets.vaccination_up_to_date)} = ${input.vaccination_up_to_date},
-            ${col(pets.behavior)} = ${input.behavior},
-            ${col(pets.special_care)} = ${input.special_care},
-            ${col(pets.updated_at)} = NOW()
-        WHERE ${pets.id} = ${petId} AND ${pets.owner_id} = ${ownerId}
-        RETURNING ${petColumns}
-    `)
-    return result.rows[0] ? present(result.rows[0]) : null
+    const care = input.care
+    return withTransaction(async client => {
+        const result = await execute<PetRow>(client, sql`
+            UPDATE ${pets}
+            SET ${col(pets.name)} = ${input.name},
+                ${col(pets.species)} = ${input.species},
+                ${col(pets.breed)} = ${input.breed},
+                ${col(pets.size)} = ${input.size},
+                ${col(pets.age_years)} = ${input.age_years},
+                ${col(pets.weight_kg)} = ${input.weight_kg},
+                ${col(pets.photo)} = COALESCE(${input.photo?.bytes ?? null}, ${pets.photo}),
+                ${col(pets.photo_mime)} = COALESCE(${input.photo?.mime_type ?? null}, ${pets.photo_mime}),
+                ${col(pets.photo_id)} = COALESCE(${photoId}, ${pets.photo_id}),
+                ${col(pets.vaccination_status)} = ${input.vaccination_status},
+                ${col(pets.care_nothing_to_report)} = ${care.nothing_to_report},
+                ${col(pets.updated_at)} = NOW()
+            WHERE ${pets.id} = ${petId} AND ${pets.owner_id} = ${ownerId}
+            RETURNING ${petColumns}
+        `)
+        const row = result.rows[0]
+        if (!row) return null
+        await replaceCareItems(client, row.id, care)
+        return (await presentRows([row], client))[0] ?? null
+    })
 }
 
 export const readPetPhotoForOwner = async (petId: string, ownerId: string): Promise<{ mimeType: string, content: Buffer } | null> => {
