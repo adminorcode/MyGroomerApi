@@ -152,10 +152,10 @@ test('tutor pet is private, weight is required, and a saved pet is reused',async
     const runtime=await request('/runtime')
     assert.equal(runtime.status,200)
     const photoRequired=runtime.body.data.petPhotoRequired===true
-    const payload={name:'Rex integração',species:'dog',breed:'SRD',size:'medium',age_years:4,weight_kg:12.5,notes:'Medo de secador',...(photoRequired?{photo:tinyPhoto}:{})}
-    const invalid=await request('/pets','POST',{name:'',species:'bird',breed:'',size:'huge',age_years:-1,notes:'x'.repeat(501)},tutor)
+    const payload={name:'Rex integração',species:'dog',breed:'SRD',size:'medium',age_years:4,weight_kg:12.5,vaccination_status:'up_to_date',care:{items:[{kind:'dryer_stress',detail:'Medo de secador'}]},...(photoRequired?{photo:tinyPhoto}:{})}
+    const invalid=await request('/pets','POST',{name:'',species:'bird',breed:'',size:'huge',age_years:-1,care:{items:[{kind:'other',detail:'x'.repeat(501)}]}},tutor)
     assert.equal(invalid.status,400)
-    for (const field of ['name','species','breed','size','age_years','weight_kg','notes']) {
+    for (const field of ['name','species','breed','size','age_years','weight_kg','vaccination_status','care.items.0.detail']) {
         assert.ok(invalid.body.errors.some(issue=>issue.field===field), field)
     }
     const tooFine=await request('/pets','POST',{...payload,name:'Peso fino',weight_kg:0.004},tutor)
@@ -176,7 +176,8 @@ test('tutor pet is private, weight is required, and a saved pet is reused',async
     assert.equal(pet.breed,'SRD')
     assert.equal(pet.size,'medium')
     assert.equal(pet.age_years,4)
-    assert.equal(pet.notes,'Medo de secador')
+    assert.equal(pet.vaccination_status,'up_to_date')
+    assert.deepEqual(pet.care,{nothing_to_report:false,items:[{kind:'dryer_stress',detail:'Medo de secador'}]})
     const stored=await pool.query('SELECT photo_url, owner_id FROM pets WHERE id=$1',[pet.id])
     assert.equal(stored.rows[0].photo_url,null)
     assert.equal(stored.rows[0].owner_id,tutorUser.rows[0].id)
@@ -187,11 +188,11 @@ test('tutor pet is private, weight is required, and a saved pet is reused',async
     assert.equal(hidden.status,200)
     assert.equal(hidden.body.data.some(item=>item.id===pet.id),false)
     assert.equal((await request('/pets/'+pet.id,'GET',undefined,outsider)).status,404)
-    assert.equal((await request('/pets/'+pet.id,'PATCH',{...payload,notes:'alterado por outro'},outsider)).status,404)
-    assert.equal((await pool.query('SELECT notes FROM pets WHERE id=$1',[pet.id])).rows[0].notes,'Medo de secador')
-    const updated=await request('/pets/'+pet.id,'PATCH',{...payload,notes:'Tosa na tesoura'},tutor)
+    assert.equal((await request('/pets/'+pet.id,'PATCH',{...payload,care:{items:[{kind:'other',detail:'alterado por outro'}]}},outsider)).status,404)
+    assert.deepEqual((await pool.query('SELECT kind, detail FROM pet_care_items WHERE pet_id=$1',[pet.id])).rows,[{kind:'dryer_stress',detail:'Medo de secador'}])
+    const updated=await request('/pets/'+pet.id,'PATCH',{...payload,care:{items:[{kind:'other',detail:'Tosa na tesoura'}]}},tutor)
     assert.equal(updated.status,200)
-    assert.equal(updated.body.data.notes,'Tosa na tesoura')
+    assert.deepEqual(updated.body.data.care.items,[{kind:'other',detail:'Tosa na tesoura'}])
     assert.equal(updated.body.data.photo_url,null)
     const scheduledAt=await nextSlot(pet.id, 8)
     const bookingBody={pet_id:pet.id,provider_service_id:id(10),scheduled_at:scheduledAt,customer_location:'Integration test address'}
@@ -214,7 +215,7 @@ test('tutor pet is private, weight is required, and a saved pet is reused',async
 })
 
 test('stored pet photo stays out of the json and is limited to the tutor and the booked groomer',async()=>{
-    const saved=await request('/pets','POST',{name:'Pet com foto',species:'dog',breed:'SRD',size:'small',age_years:3,weight_kg:6.5,photo:tinyPhoto},tutor)
+    const saved=await request('/pets','POST',{name:'Pet com foto',species:'dog',breed:'SRD',size:'small',age_years:3,weight_kg:6.5,vaccination_status:'unknown',photo:tinyPhoto},tutor)
     assert.equal(saved.status,201,JSON.stringify(saved.body))
     const pet=saved.body.data
     created.pets.push(pet.id)
@@ -255,7 +256,7 @@ test('stored pet photo stays out of the json and is limited to the tutor and the
 })
 
 test('reschedule keeps an appointment whose pet still has no weight',async()=>{
-    const pet=await request('/pets','POST',{name:'Pet antigo sem peso',species:'dog',breed:'SRD',size:'small',age_years:2,weight_kg:4.5},tutor)
+    const pet=await request('/pets','POST',{name:'Pet antigo sem peso',species:'dog',breed:'SRD',size:'small',age_years:2,weight_kg:4.5,vaccination_status:'up_to_date'},tutor)
     assert.equal(pet.status,201,JSON.stringify(pet.body))
     created.pets.push(pet.body.data.id)
     const scheduledAt=await nextSlot(pet.body.data.id, 4)
@@ -277,7 +278,7 @@ test('reschedule keeps an appointment whose pet still has no weight',async()=>{
 })
 
 test('local booking can be confirmed and cancelled without any payment',async()=>{
-    const pet=await request('/pets','POST',{name:'Pet do agendamento',species:'cat',breed:'SRD',size:'small',age_years:2,weight_kg:4.5},tutor)
+    const pet=await request('/pets','POST',{name:'Pet do agendamento',species:'cat',breed:'SRD',size:'small',age_years:2,weight_kg:4.5,vaccination_status:'up_to_date'},tutor)
     assert.equal(pet.status,201)
     created.pets.push(pet.body.data.id)
     const scheduledAt=await nextSlot(pet.body.data.id, 7)

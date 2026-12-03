@@ -26,15 +26,12 @@ const toInput = (body: SavePetSchema): SavePetInput => ({
     breed: body.breed,
     size: body.size,
     age_years: body.age_years,
-    notes: body.notes ?? null,
     weight_kg: body.weight_kg,
     photo: body.photo ? { mime_type: body.photo.mime_type, bytes: Buffer.from(body.photo.base64, 'base64') } : null,
-    allergies: body.allergies ?? null,
-    medications: body.medications ?? null,
-    health_conditions: body.health_conditions ?? null,
-    vaccination_up_to_date: body.vaccination_up_to_date ?? null,
-    behavior: body.behavior ?? null,
-    special_care: body.special_care ?? null,
+    vaccination_status: body.vaccination_status,
+    care: body.care
+        ? { nothing_to_report: body.care.nothing_to_report, items: body.care.items }
+        : { nothing_to_report: false, items: [] },
 })
 
 const sendImage = (res: Response, image: { mimeType: string, content: Buffer }) => {

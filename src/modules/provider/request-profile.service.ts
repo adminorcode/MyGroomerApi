@@ -1,5 +1,6 @@
 import { AppError } from '../../shared/errors'
 import { execute, sql } from '../../shared/db/drizzle'
+import { asVaccinationStatus, loadCareItems, presentCare } from '../pet/pet.service'
 import { petAnamnesisNotes } from './pet-anamnesis-note.table'
 import { providerServices } from './provider.table'
 
@@ -23,16 +24,11 @@ type PetRow = {
     breed: string
     size: 'small' | 'medium' | 'large'
     age_years: number
-    notes: string | null
     photo_url: string | null
     photo_id: string | null
     weight_kg: string | number | null
-    allergies: string | null
-    medications: string | null
-    health_conditions: string | null
-    vaccination_up_to_date: boolean | null
-    behavior: string | null
-    special_care: string | null
+    vaccination_status: string | null
+    care_nothing_to_report: boolean
 }
 type NoteRow = { id: string, booking_id: string, note: string, created_at: Date }
 type HistoryRow = {
@@ -106,12 +102,15 @@ export const getProviderRequestProfile = async (providerId: string, bookingId: s
     const pet = booking.pet_id
         ? (await execute<PetRow>(undefined, sql`
             SELECT
-                id, name, species, breed, size, age_years, notes, photo_url, photo_id, weight_kg,
-                allergies, medications, health_conditions, vaccination_up_to_date, behavior, special_care
+                id, name, species, breed, size, age_years, photo_url, photo_id, weight_kg,
+                vaccination_status, care_nothing_to_report
             FROM pets
             WHERE id = ${booking.pet_id}
         `)).rows[0]
         : undefined
+
+    const careItems = pet ? (await loadCareItems([pet.id])).get(pet.id) ?? [] : []
+    const care = pet ? presentCare(pet.care_nothing_to_report, careItems) : null
 
     const notes = pet
         ? (await execute<NoteRow>(undefined, sql`
@@ -167,19 +166,15 @@ export const getProviderRequestProfile = async (providerId: string, bookingId: s
             breed: pet.breed,
             size: pet.size,
             age_years: pet.age_years,
-            notes: pet.notes,
             photo_url: pet.photo_url,
             photo_id: pet.photo_id,
             has_stored_photo: Boolean(pet.photo_id),
             weight_kg: pet.weight_kg == null || pet.weight_kg === '' ? null : Number(pet.weight_kg),
         } : null,
-        anamnesis: pet ? {
-            allergies: pet.allergies,
-            medications: pet.medications,
-            health_conditions: pet.health_conditions,
-            vaccination_up_to_date: pet.vaccination_up_to_date,
-            behavior: pet.behavior,
-            special_care: pet.special_care,
+        anamnesis: pet && care ? {
+            vaccination_status: asVaccinationStatus(pet.vaccination_status),
+            nothing_to_report: care.nothing_to_report,
+            items: care.items,
         } : null,
         notes: notes.map(note => ({
             id: note.id,

@@ -1,22 +1,55 @@
 import { z } from 'zod'
 import { publicPhotoSchema } from '../provider/public-profile.schemas'
-import { PET_SIZES, PET_SPECIES } from './pet.types'
+import { PET_CARE_DETAIL_MAX, PET_CARE_KINDS, PET_SIZES, PET_SPECIES, PetCareKind, VACCINATION_STATUSES } from './pet.types'
 
 const isStoredWeightKg = (value: number) => {
     const cents = Math.round(value * 100)
     return cents >= 1 && cents <= 99999 && Math.abs(value * 100 - cents) < 1e-6
 }
 
-const emptyNotes = (value: unknown) => {
+const emptyText = (value: unknown) => {
     if (typeof value !== 'string') return value
     const trimmed = value.trim()
     return trimmed === '' ? null : trimmed
 }
 
-const anamnesisText = z.preprocess(
-    emptyNotes,
-    z.string().max(500, 'A anamnese deve ter no máximo 500 caracteres').nullable().optional(),
-)
+/** Tipos cujo detalhe é obrigatório, com a mensagem mostrada junto do campo. */
+export const PET_CARE_DETAIL_REQUIRED: Partial<Record<PetCareKind, string>> = {
+    allergy: 'Informe qual alergia',
+    medication: 'Informe o remédio',
+    other: 'Informe o que o profissional precisa saber',
+}
+
+const careItemSchema = z.object({
+    kind: z.enum(PET_CARE_KINDS, { error: 'Tipo de cuidado inválido' }),
+    detail: z.preprocess(
+        emptyText,
+        z.string({ error: 'Detalhe inválido' })
+            .max(PET_CARE_DETAIL_MAX, `O detalhe deve ter no máximo ${PET_CARE_DETAIL_MAX} caracteres`)
+            .nullable()
+            .optional(),
+    ),
+}).transform(item => ({ kind: item.kind, detail: item.detail ?? null }))
+
+export const petCareSchema = z.object({
+    nothing_to_report: z.boolean({ error: 'Informe se há algo a relatar' }).optional().default(false),
+    items: z.array(careItemSchema, { error: 'Itens de cuidado inválidos' }).optional().default([]),
+}, { error: 'Cuidados inválidos' }).superRefine((care, ctx) => {
+    const seen = new Set<string>()
+    care.items.forEach((item, index) => {
+        if (seen.has(item.kind)) {
+            ctx.addIssue({ code: 'custom', path: ['items', index, 'kind'], message: 'Cada cuidado pode aparecer só uma vez' })
+        }
+        seen.add(item.kind)
+        const required = PET_CARE_DETAIL_REQUIRED[item.kind]
+        if (required && !item.detail) {
+            ctx.addIssue({ code: 'custom', path: ['items', index, 'detail'], message: required })
+        }
+    })
+    if (care.nothing_to_report && care.items.length > 0) {
+        ctx.addIssue({ code: 'custom', path: ['nothing_to_report'], message: 'Com "Nada a informar", não marque nenhum cuidado' })
+    }
+})
 
 export const savePetSchema = z.object({
     name: z.string({ error: 'Informe o nome do pet' }).trim().min(1, 'Informe o nome do pet').max(60, 'O nome deve ter no máximo 60 caracteres'),
@@ -29,16 +62,8 @@ export const savePetSchema = z.object({
         .lte(999.99, 'Informe um peso de até 999,99 kg')
         .refine(isStoredWeightKg, 'Informe o peso com até duas casas decimais'),
     photo: publicPhotoSchema.optional(),
-    notes: z.preprocess(
-        emptyNotes,
-        z.string().max(500, 'As observações devem ter no máximo 500 caracteres').nullable().optional(),
-    ),
-    allergies: anamnesisText,
-    medications: anamnesisText,
-    health_conditions: anamnesisText,
-    behavior: anamnesisText,
-    special_care: anamnesisText,
-    vaccination_up_to_date: z.boolean({ error: 'Informe se a vacinação está em dia' }).nullable().optional(),
+    vaccination_status: z.enum(VACCINATION_STATUSES, { error: 'Informe a vacinação' }),
+    care: petCareSchema.optional(),
 })
 
 export const petIdSchema = z.object({

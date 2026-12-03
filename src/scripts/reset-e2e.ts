@@ -3,9 +3,6 @@ import Redis from 'ioredis'
 import { assertE2eDatabase } from '../config/runtime.config'
 import { seedLocal } from './seed-local'
 
-const tutorId = '10000000-0000-4000-8000-000000000001'
-const petId = '10000000-0000-4000-8000-000000000060'
-
 const reset = async () => {
     assertE2eDatabase()
     const pool = new Pool({ connectionString: process.env.DATABASE_URL })
@@ -32,17 +29,7 @@ const reset = async () => {
 
     await seedLocal()
 
-    const pets = new Pool({ connectionString: process.env.DATABASE_URL })
-    try {
-        await pets.query(
-            `INSERT INTO pets (id, owner_id, name, species, breed, size, age_years, weight_kg, photo_url)
-             VALUES ($1, $2, 'Josefino', 'dog', 'SRD', 'small', 4, 8.5, 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
-             ON CONFLICT (id) DO NOTHING`,
-            [petId, tutorId]
-        )
-    } finally {
-        await pets.end()
-    }
+    // Josefino (id 60) vem do seed local, já com os cuidados no formato da migração 025 (plano 054).
 
     if (!process.env.REDIS_URL?.trim()) throw new Error('REDIS_URL is required to clear the e2e cache')
     const redisHost = new URL(process.env.REDIS_URL).hostname

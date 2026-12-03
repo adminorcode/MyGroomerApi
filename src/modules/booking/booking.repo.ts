@@ -35,7 +35,7 @@ const bookingDetailSelect = sql`
             pets.breed AS pet_breed,
             pets.size AS pet_size,
             pets.age_years AS pet_age_years,
-            pets.notes AS pet_notes
+            (SELECT pci.detail FROM pet_care_items pci WHERE pci.pet_id = pets.id AND pci.kind = 'other') AS pet_notes
         FROM ${bookings}
         LEFT JOIN pets ON ${bookings.pet_id} = pets.id
         LEFT JOIN users ON ${bookings.customer_id} = users.id
@@ -120,7 +120,7 @@ export const fetchBookings = async (
             pets.breed AS pet_breed,
             pets.size AS pet_size,
             pets.age_years AS pet_age_years,
-            pets.notes AS pet_notes
+            (SELECT pci.detail FROM pet_care_items pci WHERE pci.pet_id = pets.id AND pci.kind = 'other') AS pet_notes
         FROM ${bookings}
         LEFT JOIN pets ON ${bookings.pet_id} = pets.id
         LEFT JOIN provider_services ON ${bookings.provider_service_id} = provider_services.id

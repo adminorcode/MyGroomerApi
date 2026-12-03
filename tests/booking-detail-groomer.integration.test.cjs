@@ -94,9 +94,10 @@ before(async () => {
         [ids.offer, ids.provider, seedId(5)],
     )
     await pool.query(
-        `INSERT INTO pets(id, owner_id, name, species, breed, size, age_years, notes, weight_kg, photo_url) VALUES ($1,$2,'Luna','dog','Border Collie','small',3,'É dócil e gosta de carinho.',7.5,'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')`,
+        `INSERT INTO pets(id, owner_id, name, species, breed, size, age_years, weight_kg, photo_url) VALUES ($1,$2,'Luna','dog','Border Collie','small',3,7.5,'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')`,
         [ids.pet, ids.tutor],
     )
+    await pool.query(`INSERT INTO pet_care_items(pet_id, kind, detail) VALUES ($1,'other','É dócil e gosta de carinho.')`, [ids.pet])
     const tutor = await request('/auth/login', 'POST', { email: emails.tutor, password: 'admin' }, null)
     const professional = await request('/auth/login', 'POST', { email: emails.professional, password: 'admin' }, null)
     const other = await request('/auth/login', 'POST', { email: emails.other, password: 'admin' }, null)
