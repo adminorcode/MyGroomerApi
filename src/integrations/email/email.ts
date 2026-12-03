@@ -51,3 +51,52 @@ export const sendEmailVerificationToken = async (token: string, email: string) =
         `,
     })
 }
+
+const escapeHtml = (value: string) => value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
+export type ProviderVerificationDecision = 'approved' | 'changes_requested'
+
+/** Aviso da decisão da equipe sobre o cadastro profissional (plano 058). Sem prazo no texto (AC-06). */
+export const providerVerificationDecisionEmail = (
+    name: string,
+    decision: ProviderVerificationDecision,
+    reason: string | null,
+) => {
+    const greeting = `<p>Olá, ${escapeHtml(name)}.</p>`
+    if (decision === 'approved') {
+        return {
+            subject: 'Seu cadastro foi aprovado',
+            html: `
+                ${greeting}
+                <p>Nossa equipe revisou seus dados e aprovou seu cadastro no Tio de Pet.</p>
+                <p>O selo Verificado já aparece no seu perfil.</p>
+            `,
+        }
+    }
+    return {
+        subject: 'Seu cadastro precisa de ajustes',
+        html: `
+            ${greeting}
+            <p>Nossa equipe revisou seus dados e encontrou um ponto para ajustar no seu cadastro.</p>
+            <p><strong>Motivo:</strong> ${escapeHtml(reason ?? '')}</p>
+            <p>Ajuste os dados no app e envie o cadastro de novo para validação.</p>
+        `,
+    }
+}
+
+/** Retorna `logged` no modo local, em que o e-mail não sai, e `sent` quando o provedor aceitou o envio. */
+export const sendProviderVerificationDecisionEmail = async (
+    email: string,
+    name: string,
+    decision: ProviderVerificationDecision,
+    reason: string | null,
+): Promise<'sent' | 'logged'> => {
+    const content = providerVerificationDecisionEmail(name, decision, reason)
+    await sendEmail(email, content)
+    return isLocalTestMode() ? 'logged' : 'sent'
+}

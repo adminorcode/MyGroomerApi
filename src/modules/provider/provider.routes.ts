@@ -37,6 +37,7 @@ import { providerRequestsQuerySchema } from './requests.schemas';
 import { getRequestPetPhoto, getRequestProfile, putAnamnesisNote } from './request-profile.controller';
 import { anamnesisNoteSchema, requestBookingParamsSchema } from './request-profile.schemas';
 import { validateParams } from '../../shared/http/validate.middleware';
+import { getVerification, postVerificationRequest } from './verification.controller';
 
 const router = Router()
 
@@ -85,6 +86,8 @@ router.post('/weekly-availability/appointments', authenticate, validate(manualAp
 
 router.get('/weekly-availability', authenticate, getWeeklyAvailability)
 
+router.get('/me/verification', authenticate, requireProvider, getVerification)
+router.post('/me/verification-request', authenticate, requireProvider, postVerificationRequest)
 router.get('/me/public-profile', authenticate, requireProvider, getOwnPublicProfile)
 router.put('/me/description', authenticate, requireProvider, validate(publicDescriptionSchema), putPublicDescription)
 router.put('/me/photo', authenticate, requireProvider, json({ limit: '70mb' }), validate(publicPhotoSchema), putPublicPhoto)

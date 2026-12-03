@@ -11,6 +11,7 @@ import petRouter from '../modules/pet/pet.routes'
 import professionalTypeRouter from '../modules/professional-type/professional-type.routes'
 import customerAddressRouter from '../modules/customer-address/customer-address.routes'
 import customerFavoriteRouter from '../modules/customer-favorite/customer-favorite.routes'
+import providerVerificationAdminRouter from '../modules/provider/verification.routes'
 
 
 const router = Router()
@@ -26,5 +27,6 @@ router.use('/pets', petRouter)
 router.use('/professional-types', professionalTypeRouter)
 router.use('/customer-addresses', customerAddressRouter)
 router.use('/customer-favorites', customerFavoriteRouter)
+router.use('/admin/provider-verifications', providerVerificationAdminRouter)
 
 export default router

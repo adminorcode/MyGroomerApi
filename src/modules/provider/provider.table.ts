@@ -184,3 +184,21 @@ export const geocodeCache = pgTable('geocode_cache', {
     check('geocode_cache_latitude_check', sql`${table.latitude} >= -90 AND ${table.latitude} <= 90`),
     check('geocode_cache_longitude_check', sql`${table.longitude} >= -180 AND ${table.longitude} <= 180`),
 ])
+
+export const providerVerificationRequests = pgTable('provider_verification_requests', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    provider_id: uuid('provider_id').notNull(),
+    status: varchar('status', { length: 20 }).notNull().default('pending'),
+    submitted_at: timestamptz('submitted_at').defaultNow().notNull(),
+    submitted_by: uuid('submitted_by'),
+    decided_at: timestamptz('decided_at'),
+    decided_by: uuid('decided_by'),
+    reason: text('reason'),
+    notice_status: varchar('notice_status', { length: 10 }),
+    notice_recorded_at: timestamptz('notice_recorded_at'),
+}, (table) => [
+    uniqueIndex('provider_verification_requests_one_pending_idx').on(table.provider_id).where(sql`${table.status} = 'pending'`),
+    index('provider_verification_requests_provider_idx').on(table.provider_id, table.submitted_at, table.id),
+    index('provider_verification_requests_status_idx').on(table.status, table.submitted_at),
+    check('provider_verification_requests_status_check', sql`${table.status} IN ('pending', 'approved', 'changes_requested')`),
+])
