@@ -4,9 +4,15 @@ import { MomoProvider, PayoutMethod } from '../provider/provider.types'
 import { applySignupRegistration } from '../provider/registration.service'
 
 const e164Phone = /^\+[1-9]\d{6,14}$/
+const brPhone = /^\+55[1-9]{2}(?:[2-5]\d{7}|9\d{8})$/
 
 const requireCustomerPhone = (phone: string | undefined, ctx: z.RefinementCtx) => {
     if (!phone || !e164Phone.test(phone)) {
+        ctx.addIssue({ code: 'custom', path: ['phone_number'], message: 'Informe um telefone válido' })
+        return
+    }
+    // Mesma regra BR do app (55 + DDD sem zero + fixo de 8 dígitos ou celular 9 + 8 dígitos).
+    if (phone.startsWith('+55') && !brPhone.test(phone)) {
         ctx.addIssue({ code: 'custom', path: ['phone_number'], message: 'Informe um telefone válido' })
         return
     }
