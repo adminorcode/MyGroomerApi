@@ -45,7 +45,7 @@ export const createBookingSchema = z.object({
         ctx.addIssue({
             code: 'custom',
             path: ['tutor_products'],
-            message: 'Informe os produtos que você vai levar',
+            message: 'Informe quais produtos você vai fornecer',
         })
     }
     const hasLatitude = data.customer_latitude !== undefined
