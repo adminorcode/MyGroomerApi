@@ -25,6 +25,7 @@ type RequestRow = {
     pet_photo_url: string | null
     pet_photo_id: string | null
     pet_has_stored_photo: boolean | null
+    tutor_products: string | null
 }
 
 const asNumberOrNull = (value: string | number | null): number | null => {
@@ -55,7 +56,8 @@ export const listProviderRequests = async (providerId: string, query: ProviderRe
                 pets.weight_kg AS pet_weight_kg,
                 pets.photo_url AS pet_photo_url,
                 pets.photo_id AS pet_photo_id,
-                (pets.photo_id IS NOT NULL) AS pet_has_stored_photo
+                (pets.photo_id IS NOT NULL) AS pet_has_stored_photo,
+                b.tutor_products
              FROM bookings b
              JOIN ${providerServices} ON provider_services.id = b.provider_service_id
              LEFT JOIN services ON services.id = provider_services.service_id
@@ -97,6 +99,7 @@ export const listProviderRequests = async (providerId: string, query: ProviderRe
             pet_photo_url: row.pet_photo_url,
             pet_photo_id: row.pet_photo_id,
             pet_has_stored_photo: row.pet_has_stored_photo === true,
+            tutor_products: row.tutor_products,
         })),
     }
 }

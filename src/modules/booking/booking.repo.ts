@@ -55,13 +55,14 @@ export const insertBooking = async (
     const result = await execute<Booking>(client, sql`
         INSERT INTO ${bookings} (
             id, customer_id, pet_id, provider_service_id, scheduled_at, customer_location, booking_status,
-            customer_latitude, customer_longitude, duration_minutes, service_price
+            customer_latitude, customer_longitude, duration_minutes, service_price, tutor_products
         )
         VALUES (
             ${bookingId}, ${bookingInput.customer_id}, ${bookingInput.pet_id}, ${bookingInput.provider_service_id},
             ${bookingInput.scheduled_at}, ${bookingInput.customer_location}, ${initialStatus},
             ${bookingInput.customer_latitude ?? null}, ${bookingInput.customer_longitude ?? null},
-            ${bookingInput.duration_minutes ?? null}, ${bookingInput.service_price ?? null}
+            ${bookingInput.duration_minutes ?? null}, ${bookingInput.service_price ?? null},
+            ${bookingInput.tutor_products ?? null}
         )
         RETURNING *
     `)
