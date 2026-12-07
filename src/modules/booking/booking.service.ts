@@ -46,6 +46,8 @@ type CreateBookingBody = {
     customer_location?: string
     customer_latitude?: number
     customer_longitude?: number
+    brings_own_products?: boolean
+    tutor_products?: string | null
 }
 
 type BookingListQuery = {
@@ -160,6 +162,8 @@ export const createBookingForCustomer = async (actor: BookingActor, body: Create
             customer_location,
             customer_latitude,
             customer_longitude,
+            // Opção desligada (ou ausente) não grava texto, mesmo que ele venha no corpo.
+            tutor_products: body.brings_own_products ? body.tutor_products?.trim() || null : null,
             duration_minutes: prepared.duration_minutes,
             service_price: prepared.price,
         }

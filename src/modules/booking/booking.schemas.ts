@@ -8,6 +8,8 @@ const isCalendarDate = (value: string) => {
     return probe.getUTCFullYear() === year && probe.getUTCMonth() === month! - 1 && probe.getUTCDate() === day
 }
 
+export const TUTOR_PRODUCTS_MAX_LENGTH = 500
+
 export const bookingSlotsQuerySchema = z.object({
     provider_service_id: z.uuid('Serviço do groomer inválido'),
     pet_id: z.uuid('Selecione um pet'),
@@ -36,7 +38,16 @@ export const createBookingSchema = z.object({
     customer_location: z.string().min(1, 'O local é obrigatório'),
     customer_latitude: z.number().min(-90).max(90).optional(),
     customer_longitude: z.number().min(-180).max(180).optional(),
+    brings_own_products: z.boolean().optional(),
+    tutor_products: z.string().max(TUTOR_PRODUCTS_MAX_LENGTH, `Use até ${TUTOR_PRODUCTS_MAX_LENGTH} caracteres`).nullable().optional(),
 }).superRefine((data, ctx) => {
+    if (data.brings_own_products && !data.tutor_products?.trim()) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['tutor_products'],
+            message: 'Informe quais produtos você vai fornecer',
+        })
+    }
     const hasLatitude = data.customer_latitude !== undefined
     const hasLongitude = data.customer_longitude !== undefined
     if (hasLatitude !== hasLongitude) {
