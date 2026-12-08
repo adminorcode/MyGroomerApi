@@ -7,6 +7,7 @@ import { getPaymentGateway } from '../../integrations/payments/payment-gateway'
 import { findProviderServiceById, findProviderUserId } from '../provider/provider.service'
 import { lockProviderAgenda } from '../provider/agenda.service'
 import { BookingSlotInput, listBookingSlots, prepareBookingSlots, revalidateBookingSlot } from './booking-slots.service'
+import { canStillConflict, readBookingScheduleWarnings } from '../provider/schedule-warnings.service'
 import { AppError } from '../../shared/errors'
 import { databaseError } from '../../shared/db/drizzle'
 import { withTransaction } from '../../shared/db/transaction'
@@ -152,7 +153,9 @@ export const createBookingForCustomer = async (actor: BookingActor, body: Create
         const existing = await findOpenBookingRequest(actor.id, pet_id, providerUserId, scheduled_at, client)
         if (existing) return duplicateBookingResponse(existing)
 
-        const prepared = await revalidateBookingSlot(actor.id, { pet_id, provider_service_id, scheduled_at }, client)
+        const prepared = await revalidateBookingSlot(actor.id, {
+            pet_id, provider_service_id, scheduled_at, customer_latitude, customer_longitude,
+        }, client)
         const bookingId = randomUUID()
         const input: CreateBookingInput = {
             customer_id: actor.id,
@@ -166,6 +169,7 @@ export const createBookingForCustomer = async (actor: BookingActor, body: Create
             tutor_products: body.brings_own_products ? body.tutor_products?.trim() || null : null,
             duration_minutes: prepared.duration_minutes,
             service_price: prepared.price,
+            travel_minutes: prepared.travel_minutes,
         }
 
         try {
@@ -192,6 +196,13 @@ export const getAuthorizedBooking = async (actor: BookingActor | undefined, book
         throw new AppError('Você não participa deste agendamento', 403)
     }
     return booking
+}
+
+/** Detalhe do agendamento. Plano 036: o profissional vê avisos de possível conflito enquanto houver chance. */
+export const getBookingDetailForActor = async (actor: BookingActor | undefined, bookingId: string | undefined) => {
+    const booking = await getAuthorizedBooking(actor, bookingId)
+    if (booking.customer_id === actor?.id || !canStillConflict(booking)) return booking
+    return { ...booking, schedule_warnings: await readBookingScheduleWarnings(booking) }
 }
 
 export const listBookingsForActor = async (actor: BookingActor, query: BookingListQuery) => {
@@ -328,6 +339,8 @@ export const listBookingSlotsForActor = async (
             pet_id: query.pet_id,
             date: query.date,
             exclude_booking_id: booking.id,
+            customer_latitude: booking.customer_latitude,
+            customer_longitude: booking.customer_longitude,
         }, client))
     }
     if (actor.role !== Role.CUSTOMER) throw new AppError('Só o tutor consulta horários desta forma', 403)
@@ -375,6 +388,8 @@ export const rescheduleBookingForProvider = async (
             provider_service_id: booking.provider_service_id,
             scheduled_at: scheduledAt,
             exclude_booking_id: bookingId,
+            customer_latitude: booking.customer_latitude,
+            customer_longitude: booking.customer_longitude,
         }, client)
 
         const updated = await updateBookingSchedule(
@@ -383,6 +398,7 @@ export const rescheduleBookingForProvider = async (
             prepared.duration_minutes,
             client,
             [BookingStatus.PENDING_CONFIRMATION, BookingStatus.CONFIRMED],
+            prepared.travel_minutes,
         )
         if (!updated) {
             throw new AppError('O agendamento foi alterado. Atualize os dados antes de tentar novamente.', 409)

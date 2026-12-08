@@ -113,8 +113,12 @@ export const routineCovers = (day: DayWindow, startMinute: number, endMinute: nu
     return windows.some(([open, close]) => startMinute >= open && endMinute <= close)
 }
 
-/** Unavailable intervals have no travel requirement; appointments do. */
-export type OccupiedInterval = { start: number, end: number, travel?: boolean }
+/**
+ * Unavailable intervals have no travel requirement; appointments do.
+ * `travelMinutes` is the stored one-way travel of that appointment; absent, the routine gap applies.
+ * `bookingId` identifies a booking, so a warning check can leave the booking itself out.
+ */
+export type OccupiedInterval = { start: number, end: number, travel?: boolean, travelMinutes?: number | null, bookingId?: string | null }
 
 export const intervalConflicts = (start: number, end: number, block: OccupiedInterval, gap: number): boolean => {
     const padding = block.travel === false ? 0 : gap
@@ -146,6 +150,76 @@ export const generateStartMinutes = (input: {
         }
     }
     return slots
+}
+
+/** Plano 036: acima de 12 horas de blocos no dia, o pedido recebe aviso. */
+export const DAILY_BLOCK_CAP_MINUTES = 12 * 60
+
+export type AppointmentBlock = { before: number, after: number, total: number }
+
+/**
+ * Bloco de um atendimento: ida antes do início; volta e margem depois do fim.
+ * A margem é 10% de (serviço + ida + volta), arredondada para cima em múltiplos de 5 minutos,
+ * em aritmética inteira para não herdar erro de ponto flutuante.
+ */
+export const appointmentBlock = (durationMinutes: number, travelMinutes: number): AppointmentBlock => {
+    const base = Math.ceil(durationMinutes) + 2 * travelMinutes
+    const margin = Math.ceil(base / 50) * 5
+    return { before: travelMinutes, after: travelMinutes + margin, total: base + margin }
+}
+
+const travelOf = (interval: OccupiedInterval, gap: number): number =>
+    interval.travelMinutes != null && interval.travelMinutes > 0 ? interval.travelMinutes : gap
+
+/** Intervalo [início, fim) do bloco de um atendimento, com ida, volta e margem. */
+const blockSpan = (interval: OccupiedInterval, gap: number): [number, number] => {
+    const block = appointmentBlock(interval.end - interval.start, travelOf(interval, gap))
+    return [interval.start - block.before, interval.end + block.after]
+}
+
+const startsInDay = (interval: OccupiedInterval) => interval.start >= 0 && interval.start < 24 * 60
+
+/** Soma dos blocos de atendimentos que começam no dia (minutos 0 a 1440). Bloqueios manuais não contam. */
+export const dayLoadMinutes = (occupied: OccupiedInterval[], gap: number): number =>
+    occupied
+        .filter(interval => interval.travel !== false && startsInDay(interval))
+        .reduce((sum, interval) => sum + appointmentBlock(interval.end - interval.start, travelOf(interval, gap)).total, 0)
+
+export type ScheduleWarning =
+    /** O bloco do pedido (ida, serviço, volta e margem) cruza o bloco de outro atendimento. */
+    | { kind: 'travel', otherStart: number }
+    /** Com o pedido, a soma dos blocos do dia passa do teto. */
+    | { kind: 'daily_cap', loadMinutes: number, capMinutes: number }
+
+/**
+ * Plano 036 (revisão de 08/12): o deslocamento estimado e o teto diário não bloqueiam horários;
+ * viram aviso de possível conflito para o profissional decidir.
+ */
+export const scheduleWarnings = (input: {
+    target: OccupiedInterval
+    /** Deslocamento padrão da rotina: vale para quem não tem estimativa gravada. */
+    travelGapMinutes: number
+    /** Outros itens da agenda, sem o próprio pedido. */
+    occupied: OccupiedInterval[]
+    dailyCapMinutes?: number
+}): ScheduleWarning[] => {
+    const gap = Math.max(0, input.travelGapMinutes)
+    const appointments = input.occupied
+        .filter(interval => interval.travel !== false)
+        .sort((left, right) => left.start - right.start)
+    const [blockStart, blockEnd] = blockSpan(input.target, gap)
+    const warnings: ScheduleWarning[] = appointments
+        .filter(interval => {
+            const [start, end] = blockSpan(interval, gap)
+            return start < blockEnd && end > blockStart
+        })
+        .map(interval => ({ kind: 'travel' as const, otherStart: interval.start }))
+    const cap = input.dailyCapMinutes ?? DAILY_BLOCK_CAP_MINUTES
+    if (startsInDay(input.target)) {
+        const load = dayLoadMinutes([...appointments, { ...input.target, travel: true }], gap)
+        if (load > cap) warnings.push({ kind: 'daily_cap', loadMinutes: load, capMinutes: cap })
+    }
+    return warnings
 }
 
 export const slotIso = (date: string, minute: number): string =>

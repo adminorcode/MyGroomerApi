@@ -15,7 +15,13 @@ export const bookingSlotsQuerySchema = z.object({
     pet_id: z.uuid('Selecione um pet'),
     date: z.string().refine(isCalendarDate, { message: 'Informe uma data válida no formato YYYY-MM-DD' }),
     reschedule_booking_id: z.uuid('Agendamento inválido').optional(),
-}).strict()
+    // Plano 036: coordenadas do endereço do atendimento, para estimar o deslocamento.
+    customer_latitude: z.coerce.number().min(-90).max(90).optional(),
+    customer_longitude: z.coerce.number().min(-180).max(180).optional(),
+}).strict().refine(
+    data => (data.customer_latitude === undefined) === (data.customer_longitude === undefined),
+    { message: 'Informe latitude e longitude juntas', path: ['customer_latitude'] },
+)
 
 export const rescheduleBookingSchema = z.object({
     scheduled_at: z.iso.datetime().refine(

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, index, integer, numeric, pgEnum, pgTable, text, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core'
+import { check, index, integer, numeric, pgEnum, pgTable, smallint, text, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core'
 import { timestamptz } from '../../shared/db/columns'
 
 export const bookingStatus = pgEnum('booking_status_type', [
@@ -29,6 +29,7 @@ export const bookings = pgTable('bookings', {
     service_price: numeric('service_price'),
     provider_rejected_at: timestamptz('provider_rejected_at'),
     tutor_products: text('tutor_products'),
+    travel_minutes: smallint('travel_minutes'),
 }, (table) => [
     index('bookings_customer_idx').on(table.customer_id, table.created_at),
     index('bookings_provider_service_idx').on(table.provider_service_id),
@@ -36,5 +37,6 @@ export const bookings = pgTable('bookings', {
     uniqueIndex('bookings_open_request_idx').on(table.customer_id, table.pet_id, table.provider_service_id, table.scheduled_at).where(sql`${table.booking_status} IS DISTINCT FROM 'cancelled'`),
     check('bookings_duration_minutes_check', sql`${table.duration_minutes} BETWEEN 1 AND 600`),
     check('bookings_service_price_check', sql`${table.service_price} >= 0`),
+    check('bookings_travel_minutes_check', sql`${table.travel_minutes} IS NULL OR ${table.travel_minutes} BETWEEN 1 AND 240`),
     check('bookings_tutor_products_check', sql`${table.tutor_products} IS NULL OR (btrim(${table.tutor_products}) <> '' AND char_length(${table.tutor_products}) <= 500)`),
 ])

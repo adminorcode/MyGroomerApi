@@ -86,7 +86,7 @@ before(async () => {
     tutor = await login('tutor@email.com')
     groomer = await login('groomer@email.com')
     const current = await pool.query(
-        'SELECT travel_gap_minutes, manual_fit FROM providers WHERE id = $1',
+        'SELECT travel_gap_minutes, travel_mode, manual_fit FROM providers WHERE id = $1',
         [providerId],
     )
     snapshot = current.rows[0]
@@ -103,8 +103,8 @@ after(async () => {
                 VALUES ($1,$2,$3,$4,$5,$6)`, [providerId, row.weekday, row.start_minute, row.end_minute, row.break_start_minute, row.break_end_minute])
         }
         await pool.query(
-            'UPDATE providers SET travel_gap_minutes = $2, manual_fit = $3 WHERE id = $1',
-            [providerId, snapshot.travel_gap_minutes, snapshot.manual_fit],
+            'UPDATE providers SET travel_gap_minutes = $2, manual_fit = $3, travel_mode = $4 WHERE id = $1',
+            [providerId, snapshot.travel_gap_minutes, snapshot.manual_fit, snapshot.travel_mode],
         )
     }
     await pool.end()
@@ -192,4 +192,16 @@ test('travel gap accepts 15 minute steps up to 2 hours', async () => {
     assert.equal(offStep.status, 400)
     const tooLong = await request('/providers/weekly-availability', 'PUT', routine({ travel_gap_minutes: 135 }), groomer)
     assert.equal(tooLong.status, 400)
+})
+
+test('plano 036: transport mode is saved, kept when omitted, cleared with null and validated', async () => {
+    const saved = await request('/providers/weekly-availability', 'PUT', routine({ travel_mode: 'public_transport' }), groomer)
+    assert.equal(saved.status, 200, JSON.stringify(saved.body))
+    assert.equal(saved.body.data.travel_mode, 'public_transport')
+    const kept = await request('/providers/weekly-availability', 'PUT', routine(), groomer)
+    assert.equal(kept.body.data.travel_mode, 'public_transport')
+    const cleared = await request('/providers/weekly-availability', 'PUT', routine({ travel_mode: null }), groomer)
+    assert.equal(cleared.body.data.travel_mode, null)
+    const invalid = await request('/providers/weekly-availability', 'PUT', routine({ travel_mode: 'bike' }), groomer)
+    assert.equal(invalid.status, 400)
 })

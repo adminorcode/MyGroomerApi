@@ -38,6 +38,7 @@ export type AgendaAppointmentSource = {
     service_name: string | null
     pet_name: string | null
     pet_photo_url: string | null
+    travel_minutes?: number | string | null
 }
 
 export type AgendaAppointment = {
