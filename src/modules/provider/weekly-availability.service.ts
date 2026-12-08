@@ -20,11 +20,13 @@ import {
     minutesToClock,
 } from './weekly-availability.slots'
 import { ManualAppointmentInput, SaveWeeklyAvailabilityInput } from './provider.schemas'
+import { Coordinates, TravelMode, distanceKm, estimateTravelMinutes, isTravelMode } from './travel-estimate'
 import { providerAgendaBlocks, providerManualAppointments, providerServices, providerWeekdays, providers } from './provider.table'
 
 export type WeeklyAvailability = {
     days: Record<WeekdayKey, DayWindow>
     travel_gap_minutes: number | null
+    travel_mode: TravelMode | null
     manual_fit: boolean
 }
 
@@ -78,8 +80,9 @@ const presentDay = (row: {
 })
 
 export const readWeeklyAvailability = async (providerId: string, client?: PoolClient): Promise<WeeklyAvailability> => {
-    const provider = await execute<{ travel_gap_minutes: number | null, manual_fit: boolean }>(client, sql`
-        SELECT ${providers.travel_gap_minutes} AS travel_gap_minutes, ${providers.manual_fit} AS manual_fit
+    const provider = await execute<{ travel_gap_minutes: number | null, travel_mode: string | null, manual_fit: boolean }>(client, sql`
+        SELECT ${providers.travel_gap_minutes} AS travel_gap_minutes, ${providers.travel_mode} AS travel_mode,
+               ${providers.manual_fit} AS manual_fit
         FROM ${providers} WHERE ${providers.id} = ${providerId}
     `)
     if (!provider.rows[0]) throw new AppError('Perfil do groomer não encontrado', 404)
@@ -101,6 +104,7 @@ export const readWeeklyAvailability = async (providerId: string, client?: PoolCl
     return {
         days,
         travel_gap_minutes: asGap(provider.rows[0].travel_gap_minutes),
+        travel_mode: isTravelMode(provider.rows[0].travel_mode) ? provider.rows[0].travel_mode : null,
         manual_fit: provider.rows[0].manual_fit === true,
     }
 }
@@ -131,7 +135,8 @@ export const writeWeeklyAvailability = async (
         const updated = await execute(client, sql`
             UPDATE ${providers}
             SET ${col(providers.travel_gap_minutes)} = ${input.travel_gap_minutes},
-                ${col(providers.manual_fit)} = ${input.manual_fit}
+                ${col(providers.manual_fit)} = ${input.manual_fit}${input.travel_mode === undefined ? sql`` : sql`,
+                ${col(providers.travel_mode)} = ${input.travel_mode}`}
             WHERE ${providers.id} = ${providerId}
         `)
         if (!updated.rowCount) throw new AppError('Perfil do groomer não encontrado', 404)
@@ -259,6 +264,34 @@ export const readOpenDates = async (providerIds: string[]): Promise<Map<string, 
         found.set(id, { available_today: next === now.date, next_available_on: next })
     }
     return found
+}
+
+/**
+ * Deslocamento de um trecho (ida = volta) até o endereço do tutor.
+ * Sem meio de transporte, sem endereço-base ou sem coordenadas do tutor, vale o intervalo da rotina.
+ */
+export const resolveTravelMinutes = async (
+    providerId: string,
+    customer: Coordinates | null,
+    client?: PoolClient,
+): Promise<number | null> => {
+    const result = await execute<{
+        travel_gap_minutes: number | null
+        travel_mode: string | null
+        base_latitude: string | null
+        base_longitude: string | null
+    }>(client, sql`
+        SELECT ${providers.travel_gap_minutes} AS travel_gap_minutes, ${providers.travel_mode} AS travel_mode,
+               ${providers.base_latitude} AS base_latitude, ${providers.base_longitude} AS base_longitude
+        FROM ${providers} WHERE ${providers.id} = ${providerId}
+    `)
+    const row = result.rows[0]
+    if (!row) throw new AppError('Perfil do groomer não encontrado', 404)
+    const gap = asGap(row.travel_gap_minutes)
+    if (!customer || !isTravelMode(row.travel_mode) || row.base_latitude == null || row.base_longitude == null) return gap
+    const base = { latitude: Number(row.base_latitude), longitude: Number(row.base_longitude) }
+    if (!Number.isFinite(base.latitude) || !Number.isFinite(base.longitude)) return gap
+    return estimateTravelMinutes(distanceKm(base, customer), row.travel_mode)
 }
 
 export const readWeeklySlots = async (

@@ -55,14 +55,14 @@ export const insertBooking = async (
     const result = await execute<Booking>(client, sql`
         INSERT INTO ${bookings} (
             id, customer_id, pet_id, provider_service_id, scheduled_at, customer_location, booking_status,
-            customer_latitude, customer_longitude, duration_minutes, service_price, tutor_products
+            customer_latitude, customer_longitude, duration_minutes, service_price, tutor_products, travel_minutes
         )
         VALUES (
             ${bookingId}, ${bookingInput.customer_id}, ${bookingInput.pet_id}, ${bookingInput.provider_service_id},
             ${bookingInput.scheduled_at}, ${bookingInput.customer_location}, ${initialStatus},
             ${bookingInput.customer_latitude ?? null}, ${bookingInput.customer_longitude ?? null},
             ${bookingInput.duration_minutes ?? null}, ${bookingInput.service_price ?? null},
-            ${bookingInput.tutor_products ?? null}
+            ${bookingInput.tutor_products ?? null}, ${bookingInput.travel_minutes ?? null}
         )
         RETURNING *
     `)
@@ -163,6 +163,7 @@ export const updateBookingSchedule = async (
     durationMinutes: number,
     client: PoolClient,
     expectedStatuses: BookingStatus[],
+    travelMinutes: number | null = null,
 ): Promise<Booking | null> => {
     const statusFilter = sql.join(
         expectedStatuses.map(status => sql`${bookings.booking_status} = ${status}`),
@@ -172,6 +173,7 @@ export const updateBookingSchedule = async (
         UPDATE ${bookings}
         SET ${col(bookings.scheduled_at)} = ${scheduledAt}::timestamptz,
             ${col(bookings.duration_minutes)} = ${durationMinutes},
+            ${col(bookings.travel_minutes)} = ${travelMinutes},
             ${col(bookings.updated_at)} = NOW()
         WHERE ${bookings.id} = ${bookingId}
           AND (${statusFilter})

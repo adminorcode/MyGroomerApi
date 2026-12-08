@@ -25,6 +25,7 @@ export interface Booking{
     booking_status: BookingStatus
     provider_rejected_at?: Date | null
     tutor_products?: string | null
+    travel_minutes?: number | null
     customer_location:string
     customer_latitude?: number
     customer_longitude?: number
@@ -51,6 +52,7 @@ export type CreateBookingInput = {
     customer_latitude?: number
     customer_longitude?: number
     tutor_products?: string | null
+    travel_minutes?: number | null
 }
 
 export type UpdateBookingStatus = {

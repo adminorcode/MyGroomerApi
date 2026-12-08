@@ -44,6 +44,7 @@ export const providers = pgTable('providers', {
     travel_fee_mode: varchar('travel_fee_mode', { length: 20 }),
     travel_fee_per_km: numeric('travel_fee_per_km', { precision: 10, scale: 2 }),
     travel_gap_minutes: smallint('travel_gap_minutes'),
+    travel_mode: varchar('travel_mode', { length: 20 }),
     manual_fit: boolean('manual_fit').notNull().default(false),
     public_photo: bytea('public_photo'),
     public_photo_mime: text('public_photo_mime'),
@@ -58,6 +59,7 @@ export const providers = pgTable('providers', {
     check('providers_travel_fee_mode_check', sql`${table.travel_fee_mode} IS NULL OR ${table.travel_fee_mode} IN ('included', 'on_request', 'per_km')`),
     check('providers_travel_fee_per_km_check', sql`(${table.travel_fee_mode} = 'per_km' AND ${table.travel_fee_per_km} IS NOT NULL AND ${table.travel_fee_per_km} > 0) OR (${table.travel_fee_mode} IS DISTINCT FROM 'per_km' AND ${table.travel_fee_per_km} IS NULL)`),
     check('providers_travel_gap_minutes_check', sql`${table.travel_gap_minutes} IS NULL OR (${table.travel_gap_minutes} BETWEEN 15 AND 120 AND ${table.travel_gap_minutes} % 15 = 0)`),
+    check('providers_travel_mode_check', sql`${table.travel_mode} IS NULL OR ${table.travel_mode} IN ('vehicle', 'public_transport')`),
     check('providers_public_photo_pair', sql`(${table.public_photo} IS NULL AND ${table.public_photo_mime} IS NULL AND ${table.public_photo_id} IS NULL) OR (${table.public_photo} IS NOT NULL AND ${table.public_photo_mime} IN ('image/jpeg', 'image/png') AND ${table.public_photo_id} IS NOT NULL)`),
     check('providers_public_photo_size', sql`${table.public_photo} IS NULL OR (octet_length(${table.public_photo}) > 0 AND octet_length(${table.public_photo}) <= 10485760)`),
 ])

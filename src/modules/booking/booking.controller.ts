@@ -11,7 +11,7 @@ export const getBookingSlots = async (req: Request, res: Response) => {
 import {
     changeBookingStatusForActor,
     createBookingForCustomer,
-    getAuthorizedBooking,
+    getBookingDetailForActor,
     listBookingSlotsForActor,
     listBookingsForActor,
     rescheduleBookingForProvider,
@@ -29,7 +29,7 @@ export const createBooking = async (req: Request, res: Response) => {
 }
 
 export const getBookingId = async (req: Request, res: Response) => {
-    const booking = await getAuthorizedBooking(req.user, req.params.id as string)
+    const booking = await getBookingDetailForActor(req.user, req.params.id as string)
     res.status(200).json({ success: true, data: booking })
 }
 

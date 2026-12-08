@@ -2,13 +2,27 @@ import { PoolClient } from 'pg'
 import { AppError } from '../../shared/errors'
 import { withTransaction } from '../../shared/db/transaction'
 import { lockProviderAgenda } from '../provider/agenda.service'
-import { readWeeklySlots } from '../provider/weekly-availability.service'
+import { readWeeklySlots, resolveTravelMinutes } from '../provider/weekly-availability.service'
 import { saoPauloParts } from '../provider/weekly-availability.slots'
 import { findProviderServiceById } from '../provider/provider.service'
 import { isPetPhotoRequired } from '../../config/runtime.config'
 import { findPetForOwner, petHasPhoto } from '../pet/pet.service'
 
-export type BookingSlotInput = { provider_service_id: string, pet_id: string, date: string, exclude_booking_id?: string }
+export type BookingSlotInput = {
+    provider_service_id: string
+    pet_id: string
+    date: string
+    exclude_booking_id?: string
+    customer_latitude?: number | string | null
+    customer_longitude?: number | string | null
+}
+
+const customerCoordinates = (input: Pick<BookingSlotInput, 'customer_latitude' | 'customer_longitude'>) => {
+    if (input.customer_latitude == null || input.customer_longitude == null) return null
+    const latitude = Number(input.customer_latitude)
+    const longitude = Number(input.customer_longitude)
+    return Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : null
+}
 
 /** Acquires the provider lock before reading menu, pet and routine. */
 export const prepareBookingSlots = async (ownerId: string, input: BookingSlotInput, client: PoolClient) => {
@@ -37,9 +51,11 @@ export const prepareBookingSlots = async (ownerId: string, input: BookingSlotInp
     if (!Number.isInteger(duration) || duration <= 0 || duration > 600 || priceValue == null || !Number.isFinite(price) || price < 0) {
         throw new AppError('Este serviço não tem preço e duração disponíveis para o porte do pet.', 409)
     }
+    // Plano 036: a estimativa fica gravada no pedido para o aviso de conflito; não filtra horários.
+    const travel = await resolveTravelMinutes(offer.provider_id, customerCoordinates(input), client)
     const slots = (await readWeeklySlots(offer.provider_id, input.date, duration, client, input.exclude_booking_id))
         .filter(instant => new Date(instant).getTime() > Date.now())
-    return { slots, duration_minutes: duration, price, timezone: 'America/Sao_Paulo' as const }
+    return { slots, duration_minutes: duration, price, travel_minutes: travel, timezone: 'America/Sao_Paulo' as const }
 }
 
 export const listBookingSlots = async (ownerId: string, input: BookingSlotInput) => (
@@ -48,7 +64,7 @@ export const listBookingSlots = async (ownerId: string, input: BookingSlotInput)
 
 export const revalidateBookingSlot = async (
     ownerId: string,
-    input: { pet_id: string, provider_service_id: string, scheduled_at: string, exclude_booking_id?: string },
+    input: Omit<BookingSlotInput, 'date'> & { scheduled_at: string },
     client: PoolClient,
 ) => {
     const instant = new Date(input.scheduled_at)

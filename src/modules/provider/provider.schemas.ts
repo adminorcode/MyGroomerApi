@@ -217,6 +217,8 @@ export const saveWeeklyAvailabilitySchema = z.object({
         (value) => value >= 15 && value <= 120 && value % 15 === 0,
         { message: 'Escolha de 15 em 15 minutos, até 2 horas' },
     ),
+    // Opcional para clientes antigos: ausente mantém o valor salvo; null desliga a estimativa.
+    travel_mode: z.enum(['vehicle', 'public_transport'], { error: 'Escolha veículo ou transporte público' }).nullable().optional(),
     manual_fit: z.boolean(),
 }).strict()
 

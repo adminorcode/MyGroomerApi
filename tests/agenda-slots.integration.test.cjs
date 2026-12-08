@@ -37,8 +37,8 @@ const list = async (...args) => {
     assert.equal(response.status, 200, JSON.stringify(response.body))
     return response.body.data
 }
-const book = (at, pet = ids.small, offer = ids.offer) => request('/bookings', 'POST', {
-    pet_id: pet, provider_service_id: offer, scheduled_at: at, customer_location: 'Endereço fictício — teste 008',
+const book = (at, pet = ids.small, offer = ids.offer, coords = {}) => request('/bookings', 'POST', {
+    pet_id: pet, provider_service_id: offer, scheduled_at: at, customer_location: 'Endereço fictício — teste 008', ...coords,
 })
 const saveRoutine = async value => {
     const response = await request('/providers/weekly-availability', 'PUT', value, professionalToken)
@@ -284,4 +284,75 @@ test('cross-midnight blocks and manual appointments affect the tutor and cannot 
     assert.equal(incompatible.status, 409)
     assert.ok(!(await list(ids.medium)).slots.includes(iso('10:30')), 'travel time before manual fit is reserved')
     assert.equal((await book(iso('14:00'))).status, 409, 'manual fit permission never expands tutor routine')
+})
+
+test('plano 036: estimated travel and the daily cap warn the professional without removing slots', async () => {
+    // Base 5.56 km away from the tutor (0.05 degree of latitude).
+    const tutorCoords = { customer_latitude: -23.5, customer_longitude: -46.63 }
+    const withCoords = () => request(
+        `/bookings/slots?provider_service_id=${ids.offer}&pet_id=${ids.small}&date=${date}&customer_latitude=-23.5&customer_longitude=-46.63`,
+    )
+    try {
+        await pool.query(`UPDATE providers SET base_latitude = -23.55, base_longitude = -46.63, travel_mode = 'public_transport'
+            WHERE id = $1`, [ids.provider])
+        // Public transport: 5.56 km × 1.4 ÷ 15 km/h + 10 min → 45 min each way, but slots keep the routine rule.
+        const transit = await withCoords()
+        assert.equal(transit.status, 200, JSON.stringify(transit.body))
+        assert.equal(transit.body.data.travel_minutes, 45)
+        assert.deepEqual(transit.body.data.slots, (await list()).slots, 'the estimate never removes a slot')
+        assert.equal(transit.body.data.slots[0], iso('09:00'))
+        const first = await book(iso('09:00'), ids.small, ids.offer, tutorCoords)
+        assert.equal(first.status, 201, JSON.stringify(first.body))
+        // 09:30 + 30 min routine gap: allowed, although 45 min of estimated travel does not fit.
+        const second = await book(iso('10:00'), ids.small, ids.secondOffer)
+        assert.equal(second.status, 201, JSON.stringify(second.body))
+        const firstId = first.body.data.booking.id
+        const secondId = second.body.data.booking.id
+        const stored = await pool.query('SELECT id, travel_minutes FROM bookings WHERE id = ANY($1::uuid[])', [[firstId, secondId]])
+        assert.equal(stored.rows.find(row => row.id === firstId).travel_minutes, 45)
+        assert.equal(stored.rows.find(row => row.id === secondId).travel_minutes, 30)
+        await pool.query("UPDATE bookings SET booking_status = 'pending_confirmation' WHERE id = ANY($1::uuid[])", [[firstId, secondId]])
+
+        const pending = await request('/providers/requests?group=pending', 'GET', undefined, professionalToken)
+        assert.equal(pending.status, 200, JSON.stringify(pending.body))
+        const warningsOf = id => pending.body.data.requests.find(item => item.id === id).schedule_warnings
+        assert.deepEqual(warningsOf(firstId), [{ kind: 'travel', other_starts_at: iso('10:00') }])
+        assert.deepEqual(warningsOf(secondId), [{ kind: 'travel', other_starts_at: iso('09:00') }])
+
+        const detail = await request(`/bookings/${secondId}`, 'GET', undefined, professionalToken)
+        assert.deepEqual(detail.body.data.schedule_warnings, [{ kind: 'travel', other_starts_at: iso('09:00') }])
+        const tutorView = await request(`/bookings/${secondId}`)
+        assert.equal(tutorView.body.data.schedule_warnings, undefined, 'the tutor never sees the warning')
+
+        // A long day: 09:00 grows to 600 minutes, so the day passes the 12 hour cap.
+        await pool.query('UPDATE bookings SET duration_minutes = 600 WHERE id = $1', [firstId])
+        const capped = await request(`/bookings/${secondId}`, 'GET', undefined, professionalToken)
+        const cap = capped.body.data.schedule_warnings.find(item => item.kind === 'daily_cap')
+        assert.ok(cap, JSON.stringify(capped.body.data.schedule_warnings))
+        assert.equal(cap.cap_minutes, 720)
+        assert.ok(cap.load_minutes > 720)
+
+        // The warning stays while there is a chance of conflict: accepted, on the agenda and in the accepted list.
+        await pool.query("UPDATE bookings SET booking_status = 'confirmed' WHERE id = $1", [secondId])
+        const confirmed = await request(`/bookings/${secondId}`, 'GET', undefined, professionalToken)
+        assert.ok(confirmed.body.data.schedule_warnings.some(item => item.kind === 'travel'), 'accepted keeps the warning')
+        const accepted = await request('/providers/requests?group=accepted', 'GET', undefined, professionalToken)
+        assert.ok(accepted.body.data.requests.find(item => item.id === secondId).schedule_warnings.length > 0)
+        const from = new Date(`${date}T00:00:00-03:00`).toISOString()
+        const to = new Date(new Date(from).getTime() + 86400000).toISOString()
+        const agenda = await request(`/providers/agenda?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, 'GET', undefined, professionalToken)
+        assert.equal(agenda.status, 200, JSON.stringify(agenda.body))
+        assert.ok(agenda.body.data.appointments.find(item => item.id === secondId).schedule_warnings.length > 0)
+        // Finished or cancelled appointments no longer conflict.
+        await pool.query("UPDATE bookings SET booking_status = 'completed' WHERE id = $1", [secondId])
+        const completed = await request(`/bookings/${secondId}`, 'GET', undefined, professionalToken)
+        assert.equal(completed.body.data.schedule_warnings, undefined)
+        await pool.query("UPDATE bookings SET booking_status = 'cancelled' WHERE id = $1", [firstId])
+        await pool.query("UPDATE bookings SET booking_status = 'confirmed' WHERE id = $1", [secondId])
+        const alone = await request(`/bookings/${secondId}`, 'GET', undefined, professionalToken)
+        assert.deepEqual(alone.body.data.schedule_warnings, [], 'a cancelled neighbour clears the warning')
+    } finally {
+        await pool.query(`UPDATE providers SET base_latitude = NULL, base_longitude = NULL, travel_mode = NULL
+            WHERE id = $1`, [ids.provider])
+    }
 })

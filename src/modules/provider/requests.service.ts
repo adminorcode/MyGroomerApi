@@ -1,5 +1,6 @@
 import { execute, sql } from '../../shared/db/drizzle'
 import { providerServices } from './provider.table'
+import { canStillConflict, readScheduleWarnings } from './schedule-warnings.service'
 import { ProviderRequestsQuery } from './requests.schemas'
 
 const TIMEZONE = 'America/Sao_Paulo'
@@ -26,6 +27,8 @@ type RequestRow = {
     pet_photo_id: string | null
     pet_has_stored_photo: boolean | null
     tutor_products: string | null
+    duration_minutes: number | null
+    travel_minutes: number | null
 }
 
 const asNumberOrNull = (value: string | number | null): number | null => {
@@ -57,7 +60,9 @@ export const listProviderRequests = async (providerId: string, query: ProviderRe
                 pets.photo_url AS pet_photo_url,
                 pets.photo_id AS pet_photo_id,
                 (pets.photo_id IS NOT NULL) AS pet_has_stored_photo,
-                b.tutor_products
+                b.tutor_products,
+                b.duration_minutes,
+                b.travel_minutes::int AS travel_minutes
              FROM bookings b
              JOIN ${providerServices} ON provider_services.id = b.provider_service_id
              LEFT JOIN services ON services.id = provider_services.service_id
@@ -78,6 +83,8 @@ export const listProviderRequests = async (providerId: string, query: ProviderRe
                   = (NOW() AT TIME ZONE ${TIMEZONE})::date
         `),
     ])
+    // Plano 036: aviso de possível conflito enquanto o atendimento ainda pode conflitar.
+    const warnings = await readScheduleWarnings(providerId, rows.rows.filter(row => canStillConflict(row)))
 
     return {
         timezone: TIMEZONE,
@@ -100,6 +107,7 @@ export const listProviderRequests = async (providerId: string, query: ProviderRe
             pet_photo_id: row.pet_photo_id,
             pet_has_stored_photo: row.pet_has_stored_photo === true,
             tutor_products: row.tutor_products,
+            schedule_warnings: warnings.get(row.id) ?? [],
         })),
     }
 }
