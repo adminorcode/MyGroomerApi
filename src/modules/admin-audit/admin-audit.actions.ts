@@ -21,6 +21,8 @@ export const ADMIN_AUDIT_ACTIONS = {
     VERIFICATION_APPROVE: 'verification.approve',
     VERIFICATION_RETURN: 'verification.return',
     BOOKING_STATUS_CHANGE: 'booking.status.change',
+    // 062: leitura de anexo do cadastro (foto do documento ou evidência), gravada com `kind: 'read'` (D04).
+    VERIFICATION_ATTACHMENT_READ: 'verification.attachment.read',
     // 065 — usuários e suspensão.
     USER_SUSPEND: 'user.account.suspend',
     USER_REACTIVATE: 'user.account.reactivate',
@@ -38,6 +40,8 @@ export const ADMIN_AUDIT_TARGETS = {
     PROFESSIONAL_TYPE: 'professional_type',
     PROVIDER_VERIFICATION_REQUEST: 'provider_verification_request',
     BOOKING: 'booking',
+    // 062: anexo do cadastro profissional (`provider_registration_attachments`).
+    PROVIDER_REGISTRATION_ATTACHMENT: 'provider_registration_attachment',
     // 065 — conta de usuário (tutor ou profissional); `target_id` é `users.id`.
     USER: 'user',
     // 066 — avaliação; `target_id` é `reviews.id`.
