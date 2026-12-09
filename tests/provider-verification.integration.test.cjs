@@ -14,7 +14,7 @@ const { Pool } = require('pg')
 
 const migrationsDir = path.resolve(__dirname, '../migrations')
 const target = '026_provider_verification_requests.sql'
-// As decisões gravam no rastro do admin (ticket 069), então o banco precisa da 029 também.
+// As decisões gravam no rastro do admin (ticket 069), então o banco precisa da 029 também (e das seguintes).
 const auditTarget = '029_admin_audit_log.sql'
 // 062: `kind` dos anexos do cadastro (foto do documento).
 const identityTarget = '030_provider_identity_document.sql'
@@ -90,6 +90,7 @@ before(async () => {
     assert.ok(files.includes(auditTarget))
     assert.ok(files.includes(identityTarget))
     // Onda 2 do épico: aplica todas as migrations (o `authenticate` lê colunas de migrations posteriores).
+    // A API em processo lê colunas de migrations posteriores (ex.: 032, situação da conta no middleware do 065).
     for (const name of files) await applyMigration(name)
 
     await pool.query(

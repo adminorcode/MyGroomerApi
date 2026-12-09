@@ -179,6 +179,10 @@ test('AC-01 migration 025 moves the legacy texts into items without losing text'
 })
 
 test('pet contract and the professional sheet read the new care format', async () => {
+    // A API em processo usa o esquema atual: aplica as migrations posteriores à 025
+    // (ex.: 032, situação da conta lida pelo middleware de autenticação do 065).
+    const later = readdirSync(migrationsDir).filter(name => /^\d+.*\.sql$/.test(name) && name > target).sort()
+    for (const name of later) await applyMigration(name)
     const scratchUrl = new URL(originalUrl)
     scratchUrl.pathname = `/${scratchName}`
     process.env.DATABASE_URL = scratchUrl.toString()

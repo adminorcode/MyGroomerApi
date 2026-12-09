@@ -13,6 +13,10 @@ import customerAddressRouter from '../modules/customer-address/customer-address.
 import customerFavoriteRouter from '../modules/customer-favorite/customer-favorite.routes'
 import providerVerificationAdminRouter from '../modules/provider/verification.routes'
 import adminAuditRouter from '../modules/admin-audit/admin-audit.routes'
+import adminBookingsRouter from '../modules/admin-bookings/admin-bookings.routes'
+// 068: métricas do beta.
+import adminMetricsRouter from '../modules/admin-metrics/admin-metrics.routes'
+import adminUsersRouter from '../modules/admin-users/admin-users.routes'
 
 
 const router = Router()
@@ -30,5 +34,9 @@ router.use('/customer-addresses', customerAddressRouter)
 router.use('/customer-favorites', customerFavoriteRouter)
 router.use('/admin/provider-verifications', providerVerificationAdminRouter)
 router.use('/admin/audit-log', adminAuditRouter)
+router.use('/admin/bookings', adminBookingsRouter)
+// 068: métricas do beta.
+router.use('/admin/metrics', adminMetricsRouter)
+router.use('/admin/users', adminUsersRouter)
 
 export default router
