@@ -21,6 +21,9 @@ export const ADMIN_AUDIT_ACTIONS = {
     VERIFICATION_APPROVE: 'verification.approve',
     VERIFICATION_RETURN: 'verification.return',
     BOOKING_STATUS_CHANGE: 'booking.status.change',
+    // 065 — usuários e suspensão.
+    USER_SUSPEND: 'user.account.suspend',
+    USER_REACTIVATE: 'user.account.reactivate',
 } as const
 
 export type AdminAuditAction = typeof ADMIN_AUDIT_ACTIONS[keyof typeof ADMIN_AUDIT_ACTIONS]
@@ -32,6 +35,8 @@ export const ADMIN_AUDIT_TARGETS = {
     PROFESSIONAL_TYPE: 'professional_type',
     PROVIDER_VERIFICATION_REQUEST: 'provider_verification_request',
     BOOKING: 'booking',
+    // 065 — conta de usuário (tutor ou profissional); `target_id` é `users.id`.
+    USER: 'user',
 } as const
 
 export type AdminAuditTargetType = typeof ADMIN_AUDIT_TARGETS[keyof typeof ADMIN_AUDIT_TARGETS]
