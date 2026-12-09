@@ -17,6 +17,7 @@ import adminBookingsRouter from '../modules/admin-bookings/admin-bookings.routes
 // 068: métricas do beta.
 import adminMetricsRouter from '../modules/admin-metrics/admin-metrics.routes'
 import adminUsersRouter from '../modules/admin-users/admin-users.routes'
+import { adminReportRouter, reportRouter } from '../modules/abuse-report/abuse-report.routes'
 import { adminInvitesRouter, publicInvitesRouter } from '../modules/admin-invites/admin-invites.routes'
 import adminReviewsRouter from '../modules/admin-reviews/admin-reviews.routes'
 
@@ -40,6 +41,8 @@ router.use('/admin/bookings', adminBookingsRouter)
 // 068: métricas do beta.
 router.use('/admin/metrics', adminMetricsRouter)
 router.use('/admin/users', adminUsersRouter)
+router.use('/reports', reportRouter)
+router.use('/admin/reports', adminReportRouter)
 router.use('/admin/invites', adminInvitesRouter)
 router.use('/invites', publicInvitesRouter)
 router.use('/admin/reviews', adminReviewsRouter)

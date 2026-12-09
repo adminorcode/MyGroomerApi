@@ -26,6 +26,10 @@ export const ADMIN_AUDIT_ACTIONS = {
     // 065 — usuários e suspensão.
     USER_SUSPEND: 'user.account.suspend',
     USER_REACTIVATE: 'user.account.reactivate',
+    // 067 — denúncias: decisões da equipe sobre uma denúncia.
+    REPORT_ARCHIVE: 'report.abuse.archive',
+    REPORT_CONCLUDE: 'report.abuse.conclude',
+    REPORT_SUSPEND_ACCOUNT: 'report.abuse.suspend_account',
     // 070 — convite de admin por e-mail. No aceite, o autor é a própria conta criada.
     ADMIN_INVITE_CREATE: 'admin.invite.create',
     ADMIN_INVITE_RESEND: 'admin.invite.resend',
@@ -49,6 +53,8 @@ export const ADMIN_AUDIT_TARGETS = {
     PROVIDER_REGISTRATION_ATTACHMENT: 'provider_registration_attachment',
     // 065 — conta de usuário (tutor ou profissional); `target_id` é `users.id`.
     USER: 'user',
+    // 067 — denúncia; `target_id` é `abuse_reports.id`.
+    ABUSE_REPORT: 'abuse_report',
     // 070 — convite de admin; `target_id` é `admin_invites.id` (no reenvio, o convite novo).
     ADMIN_INVITE: 'admin_invite',
     // 066 — avaliação; `target_id` é `reviews.id`.
