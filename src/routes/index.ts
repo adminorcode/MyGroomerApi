@@ -14,6 +14,7 @@ import customerFavoriteRouter from '../modules/customer-favorite/customer-favori
 import providerVerificationAdminRouter from '../modules/provider/verification.routes'
 import adminAuditRouter from '../modules/admin-audit/admin-audit.routes'
 import adminUsersRouter from '../modules/admin-users/admin-users.routes'
+import adminReviewsRouter from '../modules/admin-reviews/admin-reviews.routes'
 
 
 const router = Router()
@@ -32,5 +33,6 @@ router.use('/customer-favorites', customerFavoriteRouter)
 router.use('/admin/provider-verifications', providerVerificationAdminRouter)
 router.use('/admin/audit-log', adminAuditRouter)
 router.use('/admin/users', adminUsersRouter)
+router.use('/admin/reviews', adminReviewsRouter)
 
 export default router
