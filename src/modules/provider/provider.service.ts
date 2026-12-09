@@ -266,7 +266,9 @@ export const fetchProvidersByCoverage = async (input: {
                 ) AS review_count
             FROM ${providers}
             INNER JOIN users ON ${providers.user_id} = users.id
-            WHERE ${providers.base_latitude} IS NOT NULL
+            -- 065 (D05): profissional com conta suspensa some da busca do tutor.
+            WHERE users.suspended_at IS NULL
+                AND ${providers.base_latitude} IS NOT NULL
                 AND ${providers.base_longitude} IS NOT NULL
                 AND ${providers.radius_km} IS NOT NULL
         ),
