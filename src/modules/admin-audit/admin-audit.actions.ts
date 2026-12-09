@@ -21,6 +21,8 @@ export const ADMIN_AUDIT_ACTIONS = {
     VERIFICATION_APPROVE: 'verification.approve',
     VERIFICATION_RETURN: 'verification.return',
     BOOKING_STATUS_CHANGE: 'booking.status.change',
+    // 062: leitura de anexo do cadastro (foto do documento ou evidência), gravada com `kind: 'read'` (D04).
+    VERIFICATION_ATTACHMENT_READ: 'verification.attachment.read',
 } as const
 
 export type AdminAuditAction = typeof ADMIN_AUDIT_ACTIONS[keyof typeof ADMIN_AUDIT_ACTIONS]
@@ -32,6 +34,8 @@ export const ADMIN_AUDIT_TARGETS = {
     PROFESSIONAL_TYPE: 'professional_type',
     PROVIDER_VERIFICATION_REQUEST: 'provider_verification_request',
     BOOKING: 'booking',
+    // 062: anexo do cadastro profissional (`provider_registration_attachments`).
+    PROVIDER_REGISTRATION_ATTACHMENT: 'provider_registration_attachment',
 } as const
 
 export type AdminAuditTargetType = typeof ADMIN_AUDIT_TARGETS[keyof typeof ADMIN_AUDIT_TARGETS]
