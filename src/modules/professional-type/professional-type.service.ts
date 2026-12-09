@@ -4,6 +4,8 @@ import { withTransaction } from '../../shared/db/transaction'
 import { bound, col, databaseError, execute, sql } from '../../shared/db/drizzle'
 import { AppError } from '../../shared/errors'
 import { professionalTypeHasOffers } from '../provider/provider.service'
+import { ADMIN_AUDIT_ACTIONS, ADMIN_AUDIT_TARGETS } from '../admin-audit/admin-audit.actions'
+import { diffFields, recordAdminAction, updateActionFor } from '../admin-audit/admin-audit.service'
 import { CreateProfessionalTypeInput, ProfessionalType, UpdateProfessionalTypeInput } from './professional-type.types'
 import { professionalTypes, providerProfessionalTypes } from './professional-type.table'
 
@@ -16,14 +18,31 @@ const rejectDuplicateName = (error: unknown): never => {
     throw error
 }
 
-export const insertProfessionalType = async (input: CreateProfessionalTypeInput): Promise<ProfessionalType | null> => {
+const snapshot = (type: ProfessionalType) => ({ name: type.name, is_active: type.is_active })
+
+export const insertProfessionalType = async (
+    input: CreateProfessionalTypeInput,
+    actorId: string,
+): Promise<ProfessionalType | null> => {
     try {
-        const result = await execute<ProfessionalType>(undefined, sql`
-            INSERT INTO ${professionalTypes} (name)
-            VALUES (${input.name})
-            RETURNING id, name, is_active, created_at, updated_at
-        `)
-        return result.rows[0] || null
+        return await withTransaction(async client => {
+            const result = await execute<ProfessionalType>(client, sql`
+                INSERT INTO ${professionalTypes} (name)
+                VALUES (${input.name})
+                RETURNING id, name, is_active, created_at, updated_at
+            `)
+            const created = result.rows[0] || null
+            if (created) {
+                await recordAdminAction(client, {
+                    actorId,
+                    action: ADMIN_AUDIT_ACTIONS.PROFESSIONAL_TYPE_CREATE,
+                    targetType: ADMIN_AUDIT_TARGETS.PROFESSIONAL_TYPE,
+                    targetId: created.id,
+                    changes: { after: snapshot(created) },
+                })
+            }
+            return created
+        })
     } catch (error) {
         return rejectDuplicateName(error)
     }
@@ -42,19 +61,43 @@ export const listProfessionalTypes = async (includeInactive: boolean): Promise<P
 export const modifyProfessionalType = async (
     id: string,
     input: UpdateProfessionalTypeInput,
+    actorId: string,
 ): Promise<ProfessionalType | null> => {
     const assignments: SQL[] = []
     if (input.name !== undefined) assignments.push(sql`${col(professionalTypes.name)} = ${input.name}`)
     if (input.is_active !== undefined) assignments.push(sql`${col(professionalTypes.is_active)} = ${input.is_active}`)
     assignments.push(sql`${col(professionalTypes.updated_at)} = NOW()`)
     try {
-        const result = await execute<ProfessionalType>(undefined, sql`
-            UPDATE ${professionalTypes}
-            SET ${sql.join(assignments, sql`, `)}
-            WHERE ${professionalTypes.id} = ${id}
-            RETURNING id, name, is_active, created_at, updated_at
-        `)
-        return result.rows[0] || null
+        return await withTransaction(async client => {
+            const current = await execute<ProfessionalType>(client, sql`
+                SELECT id, name, is_active, created_at, updated_at
+                FROM ${professionalTypes}
+                WHERE ${professionalTypes.id} = ${id}
+                FOR UPDATE
+            `)
+            const before = current.rows[0]
+            if (!before) return null
+            const result = await execute<ProfessionalType>(client, sql`
+                UPDATE ${professionalTypes}
+                SET ${sql.join(assignments, sql`, `)}
+                WHERE ${professionalTypes.id} = ${id}
+                RETURNING id, name, is_active, created_at, updated_at
+            `)
+            const after = result.rows[0]
+            const changes = diffFields(snapshot(before), snapshot(after))
+            await recordAdminAction(client, {
+                actorId,
+                action: updateActionFor(changes, {
+                    update: ADMIN_AUDIT_ACTIONS.PROFESSIONAL_TYPE_UPDATE,
+                    activate: ADMIN_AUDIT_ACTIONS.PROFESSIONAL_TYPE_ACTIVATE,
+                    deactivate: ADMIN_AUDIT_ACTIONS.PROFESSIONAL_TYPE_DEACTIVATE,
+                }),
+                targetType: ADMIN_AUDIT_TARGETS.PROFESSIONAL_TYPE,
+                targetId: id,
+                changes,
+            })
+            return after
+        })
     } catch (error) {
         return rejectDuplicateName(error)
     }
@@ -98,16 +141,17 @@ export const findProviderTypeLink = async (client: PoolClient, typeId: string, p
     return result.rows[0] ?? null
 }
 
-export const removeProfessionalType = async (id: string): Promise<'deleted' | 'not_found' | 'in_use'> => {
+export const removeProfessionalType = async (id: string, actorId: string): Promise<'deleted' | 'not_found' | 'in_use'> => {
     try {
         return await withTransaction(async client => {
-            const existing = await execute(client, sql`
-                SELECT ${professionalTypes.id} AS id
+            const existing = await execute<ProfessionalType>(client, sql`
+                SELECT id, name, is_active
                 FROM ${professionalTypes}
                 WHERE ${professionalTypes.id} = ${id}
                 FOR UPDATE
             `)
-            if ((existing.rowCount ?? 0) === 0) return 'not_found'
+            const before = existing.rows[0]
+            if (!before) return 'not_found'
             const linked = await execute(client, sql`
                 SELECT 1 FROM ${providerProfessionalTypes}
                 WHERE ${providerProfessionalTypes.professional_type_id} = ${id}
@@ -115,6 +159,13 @@ export const removeProfessionalType = async (id: string): Promise<'deleted' | 'n
             `)
             if ((linked.rowCount ?? 0) > 0 || await professionalTypeHasOffers(id, client)) return 'in_use'
             await execute(client, sql`DELETE FROM ${professionalTypes} WHERE ${professionalTypes.id} = ${id}`)
+            await recordAdminAction(client, {
+                actorId,
+                action: ADMIN_AUDIT_ACTIONS.PROFESSIONAL_TYPE_DELETE,
+                targetType: ADMIN_AUDIT_TARGETS.PROFESSIONAL_TYPE,
+                targetId: id,
+                changes: { before: snapshot(before) },
+            })
             return 'deleted'
         })
     } catch (error) {

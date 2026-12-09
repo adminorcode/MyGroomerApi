@@ -14,6 +14,8 @@ import { withTransaction } from '../../shared/db/transaction'
 import { Booking, BookingStatus, CreateBookingInput } from './booking.types'
 import { PaymentStatus } from '../payment/payment.types'
 import { Role } from '../auth/user.types'
+import { ADMIN_AUDIT_ACTIONS, ADMIN_AUDIT_TARGETS } from '../admin-audit/admin-audit.actions'
+import { recordAdminAction } from '../admin-audit/admin-audit.service'
 import { applyPaymentStatus, findPaymentByBookingId, findPaymentByReference, updatePaymentStatus, withPaymentLock } from '../payment/payment.service'
 import {
     fetchBookings,
@@ -70,7 +72,10 @@ const bookingStatusLabel: Record<BookingStatus, string> = {
 
 const amountMinor = (amount: number) => Math.round(Number(amount) * 100)
 
-const persistCancellation = async (bookingId: string, reference: string, paymentStatus: PaymentStatus) => {
+/** Registro no rastro do admin (ticket 069), gravado na mesma transação da troca de status. */
+type StatusAudit = (client: PoolClient) => Promise<unknown>
+
+const persistCancellation = async (bookingId: string, reference: string, paymentStatus: PaymentStatus, audit?: StatusAudit) => {
     return withTransaction(async (client) => {
         const applied = await applyPaymentStatus(reference, paymentStatus, client)
         if (!applied) throw new AppError('Não foi possível atualizar o status do pagamento', 500)
@@ -79,6 +84,7 @@ const persistCancellation = async (bookingId: string, reference: string, payment
         }
         const updated = await updateBookingStatus(bookingId, { booking_status: BookingStatus.CANCELLED }, client)
         if (!updated) throw new AppError('Agendamento não encontrado ou a atualização falhou', 404)
+        await audit?.(client)
         return updated
     })
 }
@@ -93,14 +99,18 @@ export const markAwaitingConfirmation = async (bookingId: string, client: PoolCl
     return moveBookingToPendingConfirmation(bookingId, client)
 }
 
-const refundCapturedPayment = async (bookingId: string, reference: string, minor: number) => {
+const refundCapturedPayment = async (bookingId: string, reference: string, minor: number, audit?: StatusAudit) => {
     return withPaymentLock(reference, async () => {
         const current = await findPaymentByReference(reference)
         if (!current) throw new AppError('Não foi possível atualizar o status do pagamento', 500)
         if (current.payment_status === PaymentStatus.REFUNDED || current.payment_status === PaymentStatus.CANCELLED) {
-            const updated = await updateBookingStatus(bookingId, { booking_status: BookingStatus.CANCELLED })
-            if (!updated) throw new AppError('Agendamento não encontrado ou a atualização falhou', 404)
-            return updated
+            const cancel = async (client?: PoolClient) => {
+                const updated = await updateBookingStatus(bookingId, { booking_status: BookingStatus.CANCELLED }, client)
+                if (!updated) throw new AppError('Agendamento não encontrado ou a atualização falhou', 404)
+                if (client) await audit?.(client)
+                return updated
+            }
+            return audit ? withTransaction(cancel) : cancel()
         }
         if (current.payment_status !== PaymentStatus.SUCCESS) {
             throw new AppError('O pagamento não pode ser reembolsado neste status', 409)
@@ -109,7 +119,7 @@ const refundCapturedPayment = async (bookingId: string, reference: string, minor
         logger.info('Refund initiated', { accepted: refund.accepted })
         if (!refund.accepted) throw new AppError('O reembolso não foi concluído', 500)
         try {
-            return await persistCancellation(bookingId, reference, PaymentStatus.REFUNDED)
+            return await persistCancellation(bookingId, reference, PaymentStatus.REFUNDED, audit)
         } catch (error) {
             logger.error('booking cancellation rolled back after gateway refund; saving payment as refunded', { error })
             await updatePaymentStatus(reference, PaymentStatus.REFUNDED).catch((persistError) => {
@@ -284,6 +294,17 @@ export const changeBookingStatusForActor = async (
         }
     }
 
+    // D10: o admin troca o status só pela API, e cada troca fica no rastro (ticket 069).
+    const audit: StatusAudit | undefined = isAdmin
+        ? client => recordAdminAction(client, {
+            actorId: actor.id,
+            action: ADMIN_AUDIT_ACTIONS.BOOKING_STATUS_CHANGE,
+            targetType: ADMIN_AUDIT_TARGETS.BOOKING,
+            targetId: bookingId,
+            changes: { booking_status: { from: booking.booking_status, to: bookingStatus } },
+        })
+        : undefined
+
     if (bookingStatus === BookingStatus.CANCELLED && !isLocalTestMode()) {
         const payment = await findPaymentByBookingId(booking.id)
         if (payment && payment.payment_status === PaymentStatus.SUCCESS) {
@@ -294,12 +315,12 @@ export const changeBookingStatusForActor = async (
             const isBookingPendingConfirm = booking.booking_status === BookingStatus.PENDING_CONFIRMATION
             if (isBookingConfirmed) amount = isCustomer ? (baseAmount - deductable) : baseAmount
             if (isBookingPendingConfirm) amount = baseAmount
-            return refundCapturedPayment(bookingId, payment.paystack_reference, amountMinor(amount))
+            return refundCapturedPayment(bookingId, payment.paystack_reference, amountMinor(amount), audit)
         }
 
         if (payment && payment.payment_status === PaymentStatus.PENDING) {
             return withPaymentLock(payment.paystack_reference, () => (
-                persistCancellation(bookingId, payment.paystack_reference, PaymentStatus.CANCELLED)
+                persistCancellation(bookingId, payment.paystack_reference, PaymentStatus.CANCELLED, audit)
             ))
         }
     }
@@ -309,14 +330,18 @@ export const changeBookingStatusForActor = async (
         && !isCustomer
         && !isAdmin
         && isProviderBooking
-    const updated = await updateBookingStatus(
-        bookingId,
-        { booking_status: bookingStatus, mark_provider_rejected: providerRejectsPending },
-        undefined,
-        booking.booking_status,
-    )
-    if (!updated) throw new AppError('O agendamento foi alterado. Atualize os dados antes de tentar novamente.', 409)
-    return updated
+    const applyStatus = async (client?: PoolClient) => {
+        const updated = await updateBookingStatus(
+            bookingId,
+            { booking_status: bookingStatus, mark_provider_rejected: providerRejectsPending },
+            client,
+            booking.booking_status,
+        )
+        if (!updated) throw new AppError('O agendamento foi alterado. Atualize os dados antes de tentar novamente.', 409)
+        if (client) await audit?.(client)
+        return updated
+    }
+    return audit ? withTransaction(applyStatus) : applyStatus()
 }
 
 export const listBookingSlotsForActor = async (

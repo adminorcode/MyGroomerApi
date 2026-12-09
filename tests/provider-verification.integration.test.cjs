@@ -11,6 +11,8 @@ const { Pool } = require('pg')
 
 const migrationsDir = path.resolve(__dirname, '../migrations')
 const target = '026_provider_verification_requests.sql'
+// As decisões gravam no rastro do admin (ticket 069), então o banco precisa da 029 também.
+const auditTarget = '029_admin_audit_log.sql'
 const scratchName = `mygroomer_m058_${randomBytes(4).toString('hex')}`
 
 const ids = {
@@ -70,7 +72,8 @@ before(async () => {
 
     const files = readdirSync(migrationsDir).filter(name => /^\d+.*\.sql$/.test(name)).sort()
     assert.ok(files.includes(target))
-    for (const name of files.filter(file => file <= target)) await applyMigration(name)
+    assert.ok(files.includes(auditTarget))
+    for (const name of files.filter(file => file <= auditTarget)) await applyMigration(name)
 
     await pool.query(
         `INSERT INTO users(id, name, email, password, role, email_verified_at, phone_number) VALUES

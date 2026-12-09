@@ -7,6 +7,8 @@ import { withTransaction } from '../../shared/db/transaction'
 import { AppError } from '../../shared/errors'
 import { ProviderVerificationDecision, sendProviderVerificationDecisionEmail } from '../../integrations/email/email'
 import { users } from '../auth/user.table'
+import { ADMIN_AUDIT_ACTIONS, ADMIN_AUDIT_TARGETS } from '../admin-audit/admin-audit.actions'
+import { recordAdminAction } from '../admin-audit/admin-audit.service'
 import { providerRegistrations, providerServices, providerVerificationRequests, providers } from './provider.table'
 import { VerificationListQuery } from './verification.schemas'
 
@@ -233,6 +235,19 @@ export const decideVerification = async (
                 WHERE ${providerRegistrations.provider_id} = ${request.provider_id}
             `)
         }
+        await recordAdminAction(client, {
+            actorId: adminId,
+            action: decision === 'approved' ? ADMIN_AUDIT_ACTIONS.VERIFICATION_APPROVE : ADMIN_AUDIT_ACTIONS.VERIFICATION_RETURN,
+            targetType: ADMIN_AUDIT_TARGETS.PROVIDER_VERIFICATION_REQUEST,
+            targetId: requestId,
+            reason: decision === 'changes_requested' ? reason : null,
+            changes: {
+                provider_id: request.provider_id,
+                status: { from: request.status, to: decision },
+                is_verified: { to: decision === 'approved' },
+                ...(decision === 'changes_requested' ? { registration_status: { to: 'draft' } } : {}),
+            },
+        })
         const owner = await execute<{ name: string, email: string }>(client, sql`
             SELECT u.name, u.email FROM ${providers} p INNER JOIN ${users} u ON u.id = p.user_id
             WHERE p.id = ${request.provider_id}
