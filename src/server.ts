@@ -10,6 +10,7 @@ import { createServer } from 'http'
 import { initializeSocket } from './config/socket.config'
 import { connectRedis } from './config/redis.config'
 import { isLocalTestMode, validateRuntime } from './config/runtime.config'
+import { ensureFirstAdminInvite } from './modules/admin-invites/admin-invites.service'
 
 validateRuntime()
 initializePassport()
@@ -25,6 +26,10 @@ const startServer = async () => {
     initializeSocket(httpServer)
 
     await connectDB()
+    // 070 (D16): primeiro admin por FIRST_ADMIN_EMAIL. Falha aqui não derruba a API; o valor não vai para o log.
+    await ensureFirstAdminInvite().catch(error => {
+        logger.error('First admin invite failed', { message: error instanceof Error ? error.message : String(error) })
+    })
     await connectRedis()
     await connectRabbitMQ()
     if (!isLocalTestMode()) {
