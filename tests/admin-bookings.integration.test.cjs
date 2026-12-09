@@ -74,7 +74,8 @@ before(async () => {
 
     const files = readdirSync(migrationsDir).filter(name => /^\d+.*\.sql$/.test(name)).sort()
     assert.ok(files.includes(auditTarget))
-    for (const name of files.filter(file => file <= auditTarget)) await applyMigration(name)
+    // Todas as migrations: o `authenticate` lê colunas de migrations posteriores (ex.: 032 do 065).
+    for (const name of files) await applyMigration(name)
 
     await pool.query(
         `INSERT INTO users(id, name, email, password, role, email_verified_at, phone_number) VALUES
