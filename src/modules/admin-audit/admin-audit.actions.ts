@@ -26,6 +26,11 @@ export const ADMIN_AUDIT_ACTIONS = {
     // 065 — usuários e suspensão.
     USER_SUSPEND: 'user.account.suspend',
     USER_REACTIVATE: 'user.account.reactivate',
+    // 070 — convite de admin por e-mail. No aceite, o autor é a própria conta criada.
+    ADMIN_INVITE_CREATE: 'admin.invite.create',
+    ADMIN_INVITE_RESEND: 'admin.invite.resend',
+    ADMIN_INVITE_CANCEL: 'admin.invite.cancel',
+    ADMIN_INVITE_ACCEPT: 'admin.invite.accept',
     // 066 — moderação de avaliações (D06).
     REVIEW_HIDE: 'review.hide',
     REVIEW_RESTORE: 'review.restore',
@@ -44,6 +49,8 @@ export const ADMIN_AUDIT_TARGETS = {
     PROVIDER_REGISTRATION_ATTACHMENT: 'provider_registration_attachment',
     // 065 — conta de usuário (tutor ou profissional); `target_id` é `users.id`.
     USER: 'user',
+    // 070 — convite de admin; `target_id` é `admin_invites.id` (no reenvio, o convite novo).
+    ADMIN_INVITE: 'admin_invite',
     // 066 — avaliação; `target_id` é `reviews.id`.
     REVIEW: 'review',
 } as const
