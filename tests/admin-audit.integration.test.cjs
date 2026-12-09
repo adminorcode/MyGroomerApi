@@ -97,6 +97,12 @@ before(async () => {
          VALUES ($1,'Groomer Completo',$2,'11987654321','52998224725','5 anos','Curso de tosa',ARRAY[$3]::uuid[],'completed')`,
         [ids.provider, emails.professional, ids.type],
     )
+    // 062 (D11): o envio para validação exige a foto do documento de identidade.
+    await pool.query(
+        `INSERT INTO provider_registration_attachments(provider_id, name, mime_type, size, content, kind)
+         VALUES ($1, 'rg.png', 'image/png', 4, decode('89504e47', 'hex'), 'identity_document')`,
+        [ids.provider],
+    )
     await pool.query("INSERT INTO categories(id, name) VALUES ($1, 'T069 Banho')", [ids.category])
     await pool.query("INSERT INTO services(id, name, category_id) VALUES ($1, 'T069 Banho simples', $2)", [ids.service, ids.category])
     await pool.query(
