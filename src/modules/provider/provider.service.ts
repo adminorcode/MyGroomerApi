@@ -133,11 +133,13 @@ export const findProviderServiceByIdWithProviderDetails = async (provider_servic
                 SELECT COALESCE(ROUND(AVG(r.rating), 1), 0)
                 FROM reviews r
                 WHERE r.provider_user_id = ${providers.user_id}
+                  AND r.hidden_at IS NULL -- 066 (D06): oculta fica fora da média e da contagem
             )::float as average_rating,
             (
                 SELECT COUNT(*)
                 FROM reviews r
                 WHERE r.provider_user_id = ${providers.user_id}
+                  AND r.hidden_at IS NULL -- 066 (D06): oculta fica fora da média e da contagem
             )::int as review_count
         FROM ${providerServices}
         LEFT JOIN ${providers} ON ${providerServices.provider_id} = ${providers.id}
@@ -258,15 +260,19 @@ export const fetchProvidersByCoverage = async (input: {
                     SELECT COALESCE(ROUND(AVG(r.rating)::numeric, 1), 0)
                     FROM reviews r
                     WHERE r.provider_user_id = ${providers.user_id}
+                      AND r.hidden_at IS NULL -- 066 (D06): oculta fica fora da média e da contagem
                 )::float AS average_rating,
                 (
                     SELECT COUNT(*)::int
                     FROM reviews r
                     WHERE r.provider_user_id = ${providers.user_id}
+                      AND r.hidden_at IS NULL -- 066 (D06): oculta fica fora da média e da contagem
                 ) AS review_count
             FROM ${providers}
             INNER JOIN users ON ${providers.user_id} = users.id
-            WHERE ${providers.base_latitude} IS NOT NULL
+            -- 065 (D05): profissional com conta suspensa some da busca do tutor.
+            WHERE users.suspended_at IS NULL
+                AND ${providers.base_latitude} IS NOT NULL
                 AND ${providers.base_longitude} IS NOT NULL
                 AND ${providers.radius_km} IS NOT NULL
         ),

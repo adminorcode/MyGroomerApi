@@ -116,12 +116,17 @@ export const providerRegistrationAttachments = pgTable('provider_registration_at
     mime_type: varchar('mime_type', { length: 30 }).notNull(),
     size: integer('size').notNull(),
     content: bytea('content').notNull(),
+    // Ticket 062 (migração 030): `identity_document` é a foto do RG/CNH (D11); o resto é `evidence`.
+    kind: varchar('kind', { length: 20 }).notNull().default('evidence'),
     created_at: timestamptz('created_at').defaultNow().notNull(),
 }, (table) => [
     index('provider_registration_attachments_owner_idx').on(table.provider_id),
+    uniqueIndex('provider_registration_attachments_one_identity_idx').on(table.provider_id).where(sql`${table.kind} = 'identity_document'`),
     check('provider_registration_attachments_mime_check', sql`${table.mime_type} IN ('image/jpeg', 'image/png', 'application/pdf')`),
     check('provider_registration_attachments_size_check', sql`${table.size} > 0 AND ${table.size} <= 10485760`),
     check('provider_registration_attachments_content_check', sql`octet_length(${table.content}) = ${table.size}`),
+    check('provider_registration_attachments_kind_check', sql`${table.kind} IN ('evidence', 'identity_document')`),
+    check('provider_registration_attachments_identity_image_check', sql`${table.kind} <> 'identity_document' OR ${table.mime_type} IN ('image/jpeg', 'image/png')`),
 ])
 
 export const providerGalleryPhotos = pgTable('provider_gallery_photos', {

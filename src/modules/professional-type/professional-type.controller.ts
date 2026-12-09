@@ -16,7 +16,7 @@ export const getPublicProfessionalTypes = async (_req: Request, res: Response) =
 }
 
 export const createProfessionalType = async (req: Request, res: Response) => {
-    const created = await insertProfessionalType({ name: req.body.name })
+    const created = await insertProfessionalType({ name: req.body.name }, req.user!.id)
     if (!created) throw new AppError('Não foi possível salvar o tipo', 500)
     res.status(201).json({ success: true, data: created })
 }
@@ -35,13 +35,13 @@ export const updateProfessionalType = async (req: Request, res: Response) => {
     const updated = await modifyProfessionalType(req.params.typeId as string, {
         name: req.body.name,
         is_active: req.body.is_active,
-    })
+    }, req.user!.id)
     if (!updated) throw new AppError('Tipo de profissional não encontrado', 404)
     res.status(200).json({ success: true, data: updated })
 }
 
 export const deleteProfessionalType = async (req: Request, res: Response) => {
-    const result = await removeProfessionalType(req.params.typeId as string)
+    const result = await removeProfessionalType(req.params.typeId as string, req.user!.id)
     if (result === 'not_found') throw new AppError('Tipo de profissional não encontrado', 404)
     if (result === 'in_use') throw new AppError(IN_USE, 409)
     res.status(200).json({ success: true })

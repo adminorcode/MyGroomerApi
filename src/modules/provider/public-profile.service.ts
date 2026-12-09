@@ -35,11 +35,13 @@ export const presentPublicProfile = async (providerId: string): Promise<PublicPr
                 SELECT COALESCE(ROUND(AVG(r.rating), 1), 0)
                 FROM reviews r
                 WHERE r.provider_user_id = ${providers.user_id}
+                  AND r.hidden_at IS NULL -- 066 (D06): oculta fica fora da média e da contagem
             )::float AS average_rating,
             (
                 SELECT COUNT(*)
                 FROM reviews r
                 WHERE r.provider_user_id = ${providers.user_id}
+                  AND r.hidden_at IS NULL -- 066 (D06): oculta fica fora da média e da contagem
             )::int AS review_count
         FROM ${providers}
         INNER JOIN users ON users.id = ${providers.user_id}
