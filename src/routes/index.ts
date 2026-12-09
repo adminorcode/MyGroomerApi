@@ -17,6 +17,7 @@ import adminBookingsRouter from '../modules/admin-bookings/admin-bookings.routes
 // 068: métricas do beta.
 import adminMetricsRouter from '../modules/admin-metrics/admin-metrics.routes'
 import adminUsersRouter from '../modules/admin-users/admin-users.routes'
+import adminReviewsRouter from '../modules/admin-reviews/admin-reviews.routes'
 
 
 const router = Router()
@@ -38,5 +39,6 @@ router.use('/admin/bookings', adminBookingsRouter)
 // 068: métricas do beta.
 router.use('/admin/metrics', adminMetricsRouter)
 router.use('/admin/users', adminUsersRouter)
+router.use('/admin/reviews', adminReviewsRouter)
 
 export default router

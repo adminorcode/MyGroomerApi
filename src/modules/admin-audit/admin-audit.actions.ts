@@ -26,6 +26,9 @@ export const ADMIN_AUDIT_ACTIONS = {
     // 065 — usuários e suspensão.
     USER_SUSPEND: 'user.account.suspend',
     USER_REACTIVATE: 'user.account.reactivate',
+    // 066 — moderação de avaliações (D06).
+    REVIEW_HIDE: 'review.hide',
+    REVIEW_RESTORE: 'review.restore',
 } as const
 
 export type AdminAuditAction = typeof ADMIN_AUDIT_ACTIONS[keyof typeof ADMIN_AUDIT_ACTIONS]
@@ -41,6 +44,8 @@ export const ADMIN_AUDIT_TARGETS = {
     PROVIDER_REGISTRATION_ATTACHMENT: 'provider_registration_attachment',
     // 065 — conta de usuário (tutor ou profissional); `target_id` é `users.id`.
     USER: 'user',
+    // 066 — avaliação; `target_id` é `reviews.id`.
+    REVIEW: 'review',
 } as const
 
 export type AdminAuditTargetType = typeof ADMIN_AUDIT_TARGETS[keyof typeof ADMIN_AUDIT_TARGETS]
