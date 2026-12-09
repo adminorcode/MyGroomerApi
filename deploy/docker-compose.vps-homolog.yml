@@ -1,0 +1,152 @@
+# Stack de homologação do Tio de Pet na VPS (mesma VPS da Journey Core).
+# O workflow publish-homolog da API copia este arquivo e o .env.homolog.example
+# para ~/tiodepet-homolog. O workflow do App só atualiza o serviço web.
+# Traefik (rede externa tunnel_net) roteia um único host:
+#   /api/*, /socket.io/* e /health -> api
+#   todo o resto                    -> web (Expo web estático)
+
+x-database-url: &database-url "postgresql://tiodepet:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/tiodepet"
+
+services:
+  postgres:
+    image: postgres:16.15-alpine3.24@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    container_name: tiodepet-homolog-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tiodepet
+      POSTGRES_USER: tiodepet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tiodepet -d tiodepet"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  redis:
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: tiodepet-homolog-redis
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4.4.0-management-alpine@sha256:5a0b568efe25b2f0f3bf22a63151aa78a74daea6bf821432010f776bc3050978
+    container_name: tiodepet-homolog-rabbitmq
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: tiodepet
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+    ports:
+      # Painel só pelo localhost da VPS (túnel SSH).
+      - "127.0.0.1:25672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+
+  migrator:
+    image: ghcr.io/${GHCR_OWNER:?Set GHCR_OWNER in .env}/tiodepet-api:${IMAGE_TAG:-publishhomolog}
+    command: ["node", "dist/scripts/migrate.js"]
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - internal
+
+  api:
+    image: ghcr.io/${GHCR_OWNER}/tiodepet-api:${IMAGE_TAG:-publishhomolog}
+    container_name: tiodepet-homolog-api
+    restart: unless-stopped
+    stop_grace_period: 20s
+    environment:
+      NODE_ENV: production
+      LOCAL_TEST_MODE: "false"
+      PORT: "3000"
+      HOST: 0.0.0.0
+      DATABASE_URL: *database-url
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      RABBITMQ_URL: amqp://tiodepet:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      CLIENT_URL: https://${TIODEPET_HOST:?Set TIODEPET_HOST in .env}
+      GOOGLE_AUTH_OPTIONAL: ${GOOGLE_AUTH_OPTIONAL:-true}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_CALLBACK_URL: https://${TIODEPET_HOST}/api/v1/auth/google/callback
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+      RESEND_TEST_EMAIL: ${RESEND_TEST_EMAIL:-}
+      GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - internal
+      - tunnel_net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=tunnel_net"
+      - "traefik.http.routers.tiodepet-homolog-api.rule=Host(`${TIODEPET_HOST}`) && (PathPrefix(`/api/`) || PathPrefix(`/socket.io/`) || Path(`/health`))"
+      - "traefik.http.routers.tiodepet-homolog-api.entrypoints=web"
+      - "traefik.http.routers.tiodepet-homolog-api.priority=100"
+      - "traefik.http.services.tiodepet-homolog-api.loadbalancer.server.port=3000"
+
+  web:
+    image: ghcr.io/${GHCR_OWNER}/tiodepet-web:${IMAGE_TAG:-publishhomolog}
+    container_name: tiodepet-homolog-web
+    restart: unless-stopped
+    networks:
+      - tunnel_net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=tunnel_net"
+      - "traefik.http.routers.tiodepet-homolog-web.rule=Host(`${TIODEPET_HOST}`)"
+      - "traefik.http.routers.tiodepet-homolog-web.entrypoints=web"
+      - "traefik.http.routers.tiodepet-homolog-web.priority=10"
+      - "traefik.http.services.tiodepet-homolog-web.loadbalancer.server.port=8080"
+
+volumes:
+  postgres_data:
+    name: tiodepet_homolog_postgres_data
+  redis_data:
+    name: tiodepet_homolog_redis_data
+  rabbitmq_data:
+    name: tiodepet_homolog_rabbitmq_data
+
+networks:
+  internal:
+    name: tiodepet_homolog_internal
+    driver: bridge
+  tunnel_net:
+    external: true
+    name: tunnel_net

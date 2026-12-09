@@ -38,6 +38,25 @@ test('local mode cannot run in production', () => {
     assert.equal(runtime.isGoogleAuthEnabled(), false)
 })
 
+test('production requires Google OAuth unless GOOGLE_AUTH_OPTIONAL is set', () => {
+    const saved = { ...process.env }
+    Object.assign(process.env, {
+        NODE_ENV: 'production', LOCAL_TEST_MODE: 'false',
+        DATABASE_URL: 'postgresql://postgres:5432/tiodepet', REDIS_URL: 'redis://redis:6379',
+        RABBITMQ_URL: 'amqp://rabbitmq:5672', JWT_SECRET: 'x'.repeat(32),
+        GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', GOOGLE_CALLBACK_URL: '', GOOGLE_AUTH_OPTIONAL: '',
+    })
+    try {
+        assert.throws(() => runtime.validateRuntime(), /GOOGLE_AUTH_OPTIONAL/)
+        process.env.GOOGLE_AUTH_OPTIONAL = 'true'
+        assert.doesNotThrow(() => runtime.validateRuntime())
+        assert.equal(runtime.isGoogleAuthEnabled(), false)
+    } finally {
+        for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key]
+        Object.assign(process.env, saved)
+    }
+})
+
 test('demo seed refuses nonlocal hosts and other databases', () => {
     const original = process.env.DATABASE_URL
     for (const url of ['postgresql://localhost/production', 'postgresql://external.example/mygroomer_dev']) {
