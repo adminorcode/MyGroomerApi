@@ -85,7 +85,8 @@ before(async () => {
 
     const files = readdirSync(migrationsDir).filter(name => /^\d+.*\.sql$/.test(name)).sort()
     assert.ok(files.includes(target))
-    for (const name of files.filter(file => file <= target)) await applyMigration(name)
+    // 066: aplica todas as migrations (a busca e o perfil leem `reviews.hidden_at`, da 033).
+    for (const name of files) await applyMigration(name)
 
     const hash = await bcrypt.hash(PASSWORD, 4)
     await pool.query(

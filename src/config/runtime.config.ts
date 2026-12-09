@@ -70,3 +70,12 @@ export const assertE2eDatabase = (): void => {
         throw new Error('E2E reset is restricted to the local mygroomer_e2e database')
     }
 }
+
+/**
+ * 070 (D16): e-mail do primeiro admin. No boot sem admin ativo, a API convida este e-mail.
+ * Vazio ou ausente: nada acontece. O valor nunca vai para log.
+ */
+export const firstAdminEmail = (): string | null => {
+    const value = process.env.FIRST_ADMIN_EMAIL?.trim().toLowerCase()
+    return value ? value : null
+}
