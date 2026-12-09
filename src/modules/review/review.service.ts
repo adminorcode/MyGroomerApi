@@ -42,11 +42,20 @@ export const findReviewByBookingId = async (bookingId: string): Promise<Review |
     }
 }
 
-export const fetchReviews = async (query: QueryType, customerId?: string, providerUserId?: string): Promise<Review[]> => {
+/** Condição das avaliações que aparecem ao público (066, D06): a oculta sai do perfil, da média e da contagem. */
+export const visibleReview = sql`${reviews.hidden_at} IS NULL`
+
+export const fetchReviews = async (
+    query: QueryType,
+    customerId?: string,
+    providerUserId?: string,
+    options: { visibleOnly?: boolean } = {},
+): Promise<Review[]> => {
     try {
         const conditions: SQL[] = []
         if (customerId) conditions.push(sql`${reviews.customer_id} = ${customerId}`)
         if (providerUserId) conditions.push(sql`${reviews.provider_user_id} = ${providerUserId}`)
+        if (options.visibleOnly) conditions.push(visibleReview)
         const whereClause = conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``
         const limit = query.limit || 10
         const page = query.page || 1
@@ -111,6 +120,7 @@ export const fetchPublicReviews = async (query: QueryType, providerUserId: strin
         FROM ${reviews}
         LEFT JOIN users ON users.id = ${reviews.customer_id}
         WHERE ${reviews.provider_user_id} = ${providerUserId}
+          AND ${visibleReview}
         ORDER BY ${reviews.created_at} DESC
         LIMIT ${limit} OFFSET ${offset}
     `)
@@ -124,9 +134,17 @@ export const listReviewsForActor = async (
     const page = { limit: query.limit, page: query.page }
     if (query.providerId && actor.role !== Role.ADMIN) return fetchPublicReviews(page, query.providerId)
     if (actor.role === Role.CUSTOMER) return fetchReviews(page, actor.id)
-    if (actor.role === Role.PROVIDER) return fetchReviews(page, undefined, actor.id)
+    // O profissional vê as avaliações como aparecem no perfil: sem as ocultas (066).
+    if (actor.role === Role.PROVIDER) return fetchReviews(page, undefined, actor.id, { visibleOnly: true })
     if (actor.role === Role.ADMIN) return fetchReviews(page, query.customerId, query.providerId)
     return []
 }
 
-export const getReviewByIdForActor = async (reviewId: string) => fetchReviewById(reviewId)
+/** Avaliação oculta (066) só para o autor e para o admin; para os demais, não existe. */
+export const getReviewByIdForActor = async (reviewId: string, actor?: { id: string; role: Role }) => {
+    const review = await fetchReviewById(reviewId)
+    if (!review) return review
+    const hidden = Boolean(review.hidden_at)
+    if (hidden && actor?.role !== Role.ADMIN && actor?.id !== review.customer_id) return undefined
+    return review
+}

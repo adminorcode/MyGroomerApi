@@ -27,6 +27,7 @@ import { CreateProvider, CreateProviderService, PayoutMethod } from "./provider.
 import { assignProviderRole } from '../auth/auth.service'
 import { Role } from '../auth/user.types'
 import { generateJwtToken } from '../../shared/auth/jwt'
+import { recordCoverageSearch } from '../admin-metrics/search-log'
 
 
 // Create a Provider Service
@@ -163,6 +164,16 @@ export const searchCoverage = async (req: Request, res: Response) => {
         categoryId: query.category_id,
         text: query.q,
     })
+    // 068: registro da busca do tutor para as métricas do beta. Sem usuário, endereço nem coordenadas;
+    // uma falha na gravação é logada e a busca segue.
+    if (req.user.role === Role.CUSTOMER) {
+        await recordCoverageSearch({
+            address: query.address,
+            serviceId: query.service_id,
+            categoryId: query.category_id,
+            hasResult: rows.length > 0,
+        })
+    }
     const openDates = await readOpenDates(rows.map(row => row.provider_id))
     const providers = rows.map(row => {
         const open = openDates.get(row.provider_id)

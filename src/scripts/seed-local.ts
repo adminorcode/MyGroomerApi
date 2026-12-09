@@ -6,11 +6,38 @@ import { categories, services } from '../modules/catalog/catalog.table'
 import { conversations, messages } from '../modules/conversation/conversation.table'
 import { professionalTypes, providerProfessionalTypes } from '../modules/professional-type/professional-type.table'
 import { providerServices, providerWeekdays, providers } from '../modules/provider/provider.table'
+import { crc32, deflateSync } from 'zlib'
 import { petCareItems, pets } from '../modules/pet/pet.table'
 import { reviews } from '../modules/review/review.table'
 import { transactions } from '../modules/payout/transaction.table'
 import { assertLocalTestDatabase } from '../config/runtime.config'
 import { withDatabaseTransaction } from './database'
+// 062: profissional com pedido de validação pendente, foto do documento e galeria.
+import {
+    providerGalleryPhotos,
+    providerRegistrationAttachments,
+    providerRegistrations,
+    providerVerificationRequests,
+} from '../modules/provider/provider.table'
+
+/** 062: PNG RGB fictício (faixas), para a foto do documento e da galeria de demonstração. */
+const demoPng = (width: number, height: number, paint: (x: number, y: number) => [number, number, number]) => {
+    const chunk = (type: string, data: Buffer) => {
+        const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+        const length = Buffer.alloc(4); length.writeUInt32BE(data.length)
+        const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body) >>> 0)
+        return Buffer.concat([length, body, crc])
+    }
+    const header = Buffer.alloc(13)
+    header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 2
+    const rows: Buffer[] = []
+    for (let y = 0; y < height; y += 1) {
+        const row = Buffer.alloc(1 + width * 3)
+        for (let x = 0; x < width; x += 1) row.set(paint(x, y), 1 + x * 3)
+        rows.push(row)
+    }
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))])
+}
 
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const tinyGif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
@@ -160,6 +187,53 @@ export const seedLocal = async () => {
                     ON CONFLICT (pet_id, kind) DO NOTHING
                 `)
             }
+        }
+        // 062 (épico 060): profissional de demonstração com pedido de validação em análise, foto do
+        // documento (PNG 1x1 fictício) e duas fotos na galeria, para a fila "Cadastros" do admin.
+        // Ids no bloco 62xx. Nada é sobrescrito; o pedido só entra se não houver outro pendente.
+        const identityPhoto = demoPng(320, 200, (x, y) => (y < 40 ? [46, 125, 110] : x > 20 && x < 100 && y > 60 && y < 170 ? [200, 200, 200] : y % 24 < 4 && x > 120 ? [90, 90, 90] : [236, 240, 232]))
+        const workPhoto = (seed: number) => demoPng(160, 160, (x, y) => [(x * 3 + seed * 60) % 255, (y * 2 + 80) % 255, 150])
+        await execute(client, sql`
+            INSERT INTO ${users}(id,name,email,password,role,email_verified_at,phone_number)
+            VALUES (${id(6201)},'Profissional em Análise','analise@email.com',${password},'provider',NOW(),'+5551988887777')
+            ON CONFLICT DO NOTHING
+        `)
+        const pendingProvider = await execute(client, sql`
+            INSERT INTO ${providers}(id,user_id,is_verified,service_area)
+            SELECT ${id(6202)},${id(6201)},false,'Demonstracao local'
+            WHERE EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${id(6201)})
+            ON CONFLICT DO NOTHING
+            RETURNING ${providers.id}
+        `)
+        if (pendingProvider.rowCount) {
+            await execute(client, sql`
+                INSERT INTO ${providerProfessionalTypes}(provider_id, professional_type_id)
+                VALUES (${id(6202)}, ${id(50)}) ON CONFLICT DO NOTHING
+            `)
+            await execute(client, sql`
+                INSERT INTO ${providerRegistrations}(provider_id,name,email,phone_number,document,experience,certifications,professional_type_ids,status)
+                VALUES (${id(6202)},'Profissional em Análise','analise@email.com','+5551988887777','52998224725',
+                    'Atendo banho e tosa em domicílio há quatro anos em Porto Alegre.','',ARRAY[${id(50)}]::uuid[],'completed')
+                ON CONFLICT DO NOTHING
+            `)
+            await execute(client, sql`
+                INSERT INTO ${providerRegistrationAttachments}(id,provider_id,name,mime_type,size,content,kind)
+                VALUES (${id(6204)},${id(6202)},'rg-frente.png','image/png',${identityPhoto.length},${identityPhoto},'identity_document')
+                ON CONFLICT DO NOTHING
+            `)
+            for (const photo of [6205, 6206]) {
+                const content = workPhoto(photo)
+                await execute(client, sql`
+                    INSERT INTO ${providerGalleryPhotos}(id,provider_id,mime_type,size,content)
+                    VALUES (${id(photo)},${id(6202)},'image/png',${content.length},${content})
+                    ON CONFLICT DO NOTHING
+                `)
+            }
+            await execute(client, sql`
+                INSERT INTO ${providerVerificationRequests}(id,provider_id,status,submitted_by,submitted_at)
+                VALUES (${id(6203)},${id(6202)},'pending',${id(6201)},NOW() - INTERVAL '2 days')
+                ON CONFLICT DO NOTHING
+            `)
         }
         console.log('Local demonstration data ready; existing records preserved. No payment was created or sent.')
     })

@@ -37,7 +37,8 @@ export const readRegistration = async (providerId: string, client?: PoolClient) 
         SELECT ${providerRegistrationAttachments.id} AS id,
                ${providerRegistrationAttachments.name} AS name,
                ${providerRegistrationAttachments.mime_type} AS mime_type,
-               ${providerRegistrationAttachments.size} AS size
+               ${providerRegistrationAttachments.size} AS size,
+               ${providerRegistrationAttachments.kind} AS kind
         FROM ${providerRegistrationAttachments}
         WHERE ${providerRegistrationAttachments.provider_id} = ${providerId}
         ORDER BY ${providerRegistrationAttachments.created_at}, ${providerRegistrationAttachments.id}
@@ -88,8 +89,8 @@ export const writeRegistration = async (client: PoolClient, providerId: string, 
 
     const retainedIds = input.attachments.flatMap(file => 'id' in file ? [file.id] : [])
     if (retainedIds.length !== new Set(retainedIds).size) throw new AppError('Não repita os anexos.', 400)
-    const existing = await execute<{ id: string, name: string, mime_type: string, size: number }>(client, sql`
-        SELECT id, name, mime_type, size FROM ${providerRegistrationAttachments}
+    const existing = await execute<{ id: string, name: string, mime_type: string, size: number, kind: string }>(client, sql`
+        SELECT id, name, mime_type, size, kind FROM ${providerRegistrationAttachments}
         WHERE ${providerRegistrationAttachments.provider_id} = ${providerId}
           AND id = ANY(${bound(retainedIds)}::uuid[])
         FOR UPDATE
@@ -97,7 +98,7 @@ export const writeRegistration = async (client: PoolClient, providerId: string, 
     for (const file of input.attachments) {
         if (!('id' in file)) continue
         const stored = existing.rows.find(row => row.id === file.id)
-        if (!stored || stored.name !== file.name || stored.mime_type !== file.mime_type || stored.size !== file.size) {
+        if (!stored || stored.name !== file.name || stored.mime_type !== file.mime_type || stored.size !== file.size || stored.kind !== (file.kind ?? 'evidence')) {
             throw new AppError('Anexo não encontrado neste cadastro. Selecione o arquivo novamente.', 400)
         }
     }
@@ -139,8 +140,8 @@ export const writeRegistration = async (client: PoolClient, providerId: string, 
     for (const file of input.attachments) {
         if ('id' in file) continue
         await execute(client, sql`
-            INSERT INTO ${providerRegistrationAttachments}(provider_id, name, mime_type, size, content)
-            VALUES (${providerId}, ${file.name}, ${file.mime_type}, ${file.size}, ${Buffer.from(file.base64, 'base64')})
+            INSERT INTO ${providerRegistrationAttachments}(provider_id, name, mime_type, size, content, kind)
+            VALUES (${providerId}, ${file.name}, ${file.mime_type}, ${file.size}, ${Buffer.from(file.base64, 'base64')}, ${file.kind ?? 'evidence'})
         `)
     }
     return readRegistration(providerId, client)
