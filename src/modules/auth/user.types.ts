@@ -25,6 +25,12 @@ export interface User{
     email_verification_token_expires_at?:Date
     forgot_password_token_expires_at?:Date
     terms_accepted_at?:Date
+    /** 065: conta suspensa pela equipe (migration 032). */
+    suspended_at?:Date | string | null
+    suspension_reason?:string | null
+    suspended_by?:string | null
+    account_notice_status?:string | null
+    account_notice_recorded_at?:Date | string | null
 }
 
 
