@@ -273,6 +273,22 @@ test('tutor and professional report, the team triages, decides and suspends with
     const listedBooking = queue.body.data.items[1]
     assert.equal(listedBooking.booking.id, ids.booking)
     assert.equal(listedBooking.photo_count, 1)
+    // 072: busca por nome de quem denunciou ou de quem foi denunciado, e categoria; total e abas seguem o recorte.
+    const byName = await request('/admin/reports?q=caio', 'GET', undefined, tokens.admin)
+    assert.equal(byName.status, 200)
+    assert.ok(byName.body.data.items.every(item => item.reported.name === 'Groomer Caio' || item.reporter.name === 'Groomer Caio'))
+    assert.equal(byName.body.data.total, byName.body.data.items.length)
+    assert.ok(byName.body.data.items.some(item => item.id === mistreatmentId))
+    const byReporter = await request('/admin/reports?q=davi', 'GET', undefined, tokens.admin)
+    assert.ok(byReporter.body.data.items.every(item => item.reporter.name === 'Tutor Davi' || item.reported.name === 'Tutor Davi'))
+    const byCategory = await request('/admin/reports?category=mistreatment', 'GET', undefined, tokens.admin)
+    assert.deepEqual(byCategory.body.data.items.map(item => item.id), [mistreatmentId])
+    assert.deepEqual(byCategory.body.data.counts, { open: 1, archived: 0, concluded: 0 })
+    assert.equal(byCategory.body.data.total, 1)
+    const none = await request('/admin/reports?q=%25', 'GET', undefined, tokens.admin)
+    assert.equal(none.body.data.total, 0, '% é texto, não curinga')
+    assert.equal((await request('/admin/reports?category=spam', 'GET', undefined, tokens.admin)).status, 400)
+    assert.equal((await request(`/admin/reports?q=${'a'.repeat(121)}`, 'GET', undefined, tokens.admin)).status, 400)
     assert.equal((await request('/admin/reports?status=closed', 'GET', undefined, tokens.admin)).status, 400)
     assert.equal((await request('/admin/reports?foo=1', 'GET', undefined, tokens.admin)).status, 400)
 

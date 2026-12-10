@@ -162,16 +162,28 @@ export const listAdminReports = async (query: AdminReportsListQuery): Promise<Ad
     const order = status === 'open'
         ? sql`(r.category = 'mistreatment') DESC, r.created_at ASC, r.id`
         : sql`r.decided_at DESC, r.id`
+    // 072: busca e categoria valem para a lista, o total e a contagem de cada situação (abas).
+    // `%` e `_` digitados são texto, não curinga do ILIKE.
+    const search = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : null
+    const filters = sql`
+        (${search}::text IS NULL OR ru.name ILIKE ${search} OR tu.name ILIKE ${search})
+        AND (${query.category ?? null}::text IS NULL OR r.category = ${query.category ?? null})
+    `
     const [rows, counts] = await Promise.all([
         execute<ListRow>(undefined, sql`
             SELECT ${listColumns}
             FROM abuse_reports r ${listJoins}
-            WHERE r.status = ${status}
+            WHERE r.status = ${status} AND ${filters}
             ORDER BY ${order}
             LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
         `),
         execute<{ status: ReportStatus, total: number }>(undefined, sql`
-            SELECT status, count(*)::int AS total FROM abuse_reports GROUP BY status
+            SELECT r.status, count(*)::int AS total
+            FROM abuse_reports r
+            JOIN users ru ON ru.id = r.reporter_id
+            JOIN users tu ON tu.id = r.reported_user_id
+            WHERE ${filters}
+            GROUP BY r.status
         `),
     ])
     const byStatus: Record<ReportStatus, number> = { open: 0, archived: 0, concluded: 0 }
