@@ -11,6 +11,7 @@ export const DECISION_REASON_MIN = 5
 export const DECISION_REASON_MAX = 500
 export const ADMIN_REPORTS_PAGE_SIZE_DEFAULT = 20
 export const ADMIN_REPORTS_PAGE_SIZE_MAX = 50
+export const ADMIN_REPORTS_SEARCH_MAX = 120
 
 /**
  * Nova denúncia (AC-01, AC-02). Alvo:
@@ -41,6 +42,9 @@ export const createReportSchema = z.object({
 
 export const adminReportsListQuerySchema = z.object({
     status: z.enum(REPORT_STATUSES, { error: 'Situação inválida.' }).default('open'),
+    // 072: busca por nome de quem denunciou ou de quem foi denunciado, e filtro por categoria.
+    q: z.string({ error: 'Busca inválida.' }).trim().max(ADMIN_REPORTS_SEARCH_MAX, `A busca vai até ${ADMIN_REPORTS_SEARCH_MAX} caracteres.`).optional(),
+    category: z.enum(REPORT_CATEGORIES, { error: 'Categoria inválida.' }).optional(),
     page: z.coerce.number({ error: 'Página inválida.' }).int('Página inválida.').min(1, 'Página inválida.').default(1),
     page_size: z.coerce.number({ error: 'Tamanho de página inválido.' })
         .int('Tamanho de página inválido.')
