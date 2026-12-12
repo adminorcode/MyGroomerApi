@@ -34,6 +34,10 @@ export const validateRuntime = (): void => {
         if (!process.env[name]?.trim()) throw new Error(`Missing required configuration: ${name}`)
     }
     if (process.env.JWT_SECRET!.length < 32) throw new Error('JWT_SECRET must contain at least 32 characters')
+    // 073: os links dos e-mails (senha, confirmação, convite) usam CLIENT_URL; sem http(s) saem sem botão.
+    if (!isLocalTestMode() && !/^https?:\/\//i.test(process.env.CLIENT_URL?.trim() ?? '')) {
+        throw new Error('CLIENT_URL must be an http(s) URL outside local test mode')
+    }
     if (!isLocalTestMode() && !isGoogleAuthEnabled()) {
         throw new Error('Configure Google OAuth or enable LOCAL_TEST_MODE for local development')
     }

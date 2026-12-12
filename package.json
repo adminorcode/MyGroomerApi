@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "npm run build && node --test tests/runtime.test.cjs",
+    "test": "npm run build && node --test tests/runtime.test.cjs tests/email.test.cjs",
     "test:local": "node --test tests/local.integration.test.cjs tests/pet-care.integration.test.cjs tests/provider-verification.integration.test.cjs tests/admin-audit.integration.test.cjs tests/admin-users.integration.test.cjs tests/review-moderation.integration.test.cjs tests/admin-invites.integration.test.cjs tests/abuse-reports.integration.test.cjs",
     "db:migrate": "ts-node src/scripts/migrate.ts",
     "db:seed": "ts-node src/scripts/seed-local.ts",
@@ -30,10 +30,10 @@
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.10.1",
     "node-cron": "^4.2.1",
+    "nodemailer": "^8.0.11",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
     "pg": "^8.20.0",
-    "resend": "^6.12.3",
     "socket.io": "^4.8.3",
     "winston": "^3.19.0",
     "zod": "^4.4.3"
@@ -48,6 +48,7 @@
     "@types/morgan": "^1.9.10",
     "@types/node": "^25.8.0",
     "@types/node-cron": "^3.0.11",
+    "@types/nodemailer": "^8.0.2",
     "@types/passport": "^1.0.17",
     "@types/passport-google-oauth20": "^2.0.17",
     "@types/pg": "^8.20.0",

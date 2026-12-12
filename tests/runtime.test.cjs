@@ -71,8 +71,9 @@ test('all gateway entry points reject local mode before HTTP calls', async () =>
 })
 
 test('local email does not require provider credentials', async () => {
-    delete process.env.RESEND_API_KEY
-    const result = await require('../dist/integrations/email/email').sendEmail('demo@example.test', { subject:'Test', html:'Test' })
+    delete process.env.SMTP_USER
+    delete process.env.SMTP_PASS
+    const result = await require('../dist/integrations/email/email').sendEmail('demo@example.test', { subject:'Test', html:'Test', text:'Test' })
     assert.equal(result.id, 'local-test-email-not-sent')
 })
 
@@ -159,7 +160,8 @@ test('migrated modules keep payment boundaries and shared errors', () => {
         const moduleName = path.basename(path.dirname(file))
         assert.equal(source.includes('paystack.utils'), false, file)
         assert.equal(source.includes('api.paystack.co'), false, file)
-        assert.equal(source.includes('resend'), false, file)
+        // 073: e-mail só passa por integrations/email; módulo não importa o fornecedor.
+        assert.doesNotMatch(source, /(from\s+|require\(\s*|import\(\s*)['"](resend|nodemailer)['"]/, file)
         const importedRepo = source.match(repoImport)
         if (importedRepo) assert.equal(importedRepo[1], moduleName, file)
     }
