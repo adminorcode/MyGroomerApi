@@ -2,3 +2,5 @@
 .env
 /dist
 logs/
+# 073: SMTP local para testar o envio (npm run email:test). Nunca vai para o Git.
+.env.local
