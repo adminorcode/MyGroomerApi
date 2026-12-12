@@ -26,6 +26,12 @@ export interface Booking{
     provider_rejected_at?: Date | null
     tutor_products?: string | null
     travel_minutes?: number | null
+    travel_fee_mode?: 'included' | 'fixed' | 'per_km' | null
+    travel_fee_amount?: number | null
+    travel_fee_per_km?: number | null
+    travel_round_trip_km?: number | null
+    /** Serviço + deslocamento gravados; null quando o deslocamento por km ficou a combinar. */
+    total_price?: number | null
     customer_location:string
     customer_latitude?: number
     customer_longitude?: number
@@ -53,6 +59,10 @@ export type CreateBookingInput = {
     customer_longitude?: number
     tutor_products?: string | null
     travel_minutes?: number | null
+    travel_fee_mode?: 'included' | 'fixed' | 'per_km' | null
+    travel_fee_amount?: number | null
+    travel_fee_per_km?: number | null
+    travel_round_trip_km?: number | null
 }
 
 export type UpdateBookingStatus = {

@@ -7,17 +7,40 @@ import { QueryType } from '../../types/pagination.types'
 
 const serviceNameSql = `COALESCE(NULLIF(btrim(provider_services.custom_name), ''), services.name)`
 
+const numberOrNull = <T>(value: T) => (value == null ? value : Number(value))
+
 const normalizeBookingRow = (row: Booking | undefined): Booking | null => {
     if (!row) return null
     const phone = typeof row.customer_phone === 'string' ? row.customer_phone.trim() : row.customer_phone
     return {
-        ...row,
+        ...normalizeMoneyColumns(row),
         customer_phone: phone ? phone : null,
-        price: row.price == null ? row.price : Number(row.price),
-        service_price: row.service_price == null ? row.service_price : Number(row.service_price),
         duration_minutes: row.duration_minutes == null ? row.duration_minutes : Number(row.duration_minutes),
     }
 }
+
+/** Plano 059: o pg devolve `numeric` como texto; a taxa e o total saem como número. */
+function normalizeMoneyColumns(row: Booking): Booking {
+    return {
+        ...row,
+        price: numberOrNull(row.price),
+        service_price: numberOrNull(row.service_price),
+        travel_fee_amount: numberOrNull(row.travel_fee_amount),
+        travel_fee_per_km: numberOrNull(row.travel_fee_per_km),
+        travel_round_trip_km: numberOrNull(row.travel_round_trip_km),
+        total_price: numberOrNull(row.total_price),
+    } as Booking
+}
+
+/**
+ * Serviço + deslocamento gravados. Sem taxa gravada (pedido anterior ao 059), o serviço;
+ * por km a combinar, null.
+ */
+const totalPriceSql = sql`(CASE
+            WHEN ${bookings.travel_fee_mode} IS NULL THEN COALESCE(${bookings.service_price}, provider_services.price)
+            WHEN ${bookings.travel_fee_amount} IS NULL THEN NULL
+            ELSE COALESCE(${bookings.service_price}, provider_services.price) + ${bookings.travel_fee_amount}
+        END)::float`
 
 const bookingDetailSelect = sql`
         SELECT
@@ -26,6 +49,7 @@ const bookingDetailSelect = sql`
             users.email as customer_email,
             users.phone_number as customer_phone,
             COALESCE(${bookings.service_price}, provider_services.price)::float AS price,
+            ${totalPriceSql} AS total_price,
             ${sql.raw(serviceNameSql)} as service_name,
             provider_users.name as provider_name,
             provider_users.id as provider_user_id,
@@ -55,14 +79,17 @@ export const insertBooking = async (
     const result = await execute<Booking>(client, sql`
         INSERT INTO ${bookings} (
             id, customer_id, pet_id, provider_service_id, scheduled_at, customer_location, booking_status,
-            customer_latitude, customer_longitude, duration_minutes, service_price, tutor_products, travel_minutes
+            customer_latitude, customer_longitude, duration_minutes, service_price, tutor_products, travel_minutes,
+            travel_fee_mode, travel_fee_amount, travel_fee_per_km, travel_round_trip_km
         )
         VALUES (
             ${bookingId}, ${bookingInput.customer_id}, ${bookingInput.pet_id}, ${bookingInput.provider_service_id},
             ${bookingInput.scheduled_at}, ${bookingInput.customer_location}, ${initialStatus},
             ${bookingInput.customer_latitude ?? null}, ${bookingInput.customer_longitude ?? null},
             ${bookingInput.duration_minutes ?? null}, ${bookingInput.service_price ?? null},
-            ${bookingInput.tutor_products ?? null}, ${bookingInput.travel_minutes ?? null}
+            ${bookingInput.tutor_products ?? null}, ${bookingInput.travel_minutes ?? null},
+            ${bookingInput.travel_fee_mode ?? null}, ${bookingInput.travel_fee_amount ?? null},
+            ${bookingInput.travel_fee_per_km ?? null}, ${bookingInput.travel_round_trip_km ?? null}
         )
         RETURNING *
     `)
@@ -114,6 +141,7 @@ export const fetchBookings = async (
             ${bookings}.*,
             services.name AS service_name,
             COALESCE(${bookings.service_price}, provider_services.price)::float AS price,
+            ${totalPriceSql} AS total_price,
             provider_users.name AS provider_name,
             customer_users.name AS customer_name,
             pets.name AS pet_name,
@@ -133,7 +161,7 @@ export const fetchBookings = async (
         ORDER BY ${bookings.created_at} DESC
         LIMIT ${limit} OFFSET ${offset}
     `)
-    return result.rows || null
+    return result.rows ? result.rows.map(normalizeMoneyColumns) : null
 }
 
 export const updateBookingStatus = async (

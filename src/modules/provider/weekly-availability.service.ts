@@ -21,6 +21,7 @@ import {
 } from './weekly-availability.slots'
 import { ManualAppointmentInput, SaveWeeklyAvailabilityInput } from './provider.schemas'
 import { Coordinates, TravelMode, distanceKm, estimateTravelMinutes, isTravelMode } from './travel-estimate'
+import { TravelFeeQuote, quoteTravelFee } from './travel-fee'
 import { providerAgendaBlocks, providerManualAppointments, providerServices, providerWeekdays, providers } from './provider.table'
 
 export type WeeklyAvailability = {
@@ -270,29 +271,45 @@ export const readOpenDates = async (providerIds: string[]): Promise<Map<string, 
  * Deslocamento de um trecho (ida = volta) até o endereço do tutor.
  * Sem meio de transporte, sem endereço-base ou sem coordenadas do tutor, vale o intervalo da rotina.
  */
-export const resolveTravelMinutes = async (
+/**
+ * Plano 036 (minutos) e plano 059 (taxa) numa leitura só do profissional.
+ * A taxa é null quando o profissional não tem modalidade gravada.
+ */
+export const resolveTravel = async (
     providerId: string,
     customer: Coordinates | null,
     client?: PoolClient,
-): Promise<number | null> => {
+): Promise<{ minutes: number | null, fee: TravelFeeQuote | null }> => {
     const result = await execute<{
         travel_gap_minutes: number | null
         travel_mode: string | null
         base_latitude: string | null
         base_longitude: string | null
+        travel_fee_mode: string | null
+        travel_fee_fixed: string | null
+        travel_fee_per_km: string | null
     }>(client, sql`
         SELECT ${providers.travel_gap_minutes} AS travel_gap_minutes, ${providers.travel_mode} AS travel_mode,
-               ${providers.base_latitude} AS base_latitude, ${providers.base_longitude} AS base_longitude
+               ${providers.base_latitude} AS base_latitude, ${providers.base_longitude} AS base_longitude,
+               ${providers.travel_fee_mode} AS travel_fee_mode, ${providers.travel_fee_fixed} AS travel_fee_fixed,
+               ${providers.travel_fee_per_km} AS travel_fee_per_km
         FROM ${providers} WHERE ${providers.id} = ${providerId}
     `)
     const row = result.rows[0]
     if (!row) throw new AppError('Perfil do groomer não encontrado', 404)
+    const fee = quoteTravelFee(row, customer)
     const gap = asGap(row.travel_gap_minutes)
-    if (!customer || !isTravelMode(row.travel_mode) || row.base_latitude == null || row.base_longitude == null) return gap
+    if (!customer || !isTravelMode(row.travel_mode) || row.base_latitude == null || row.base_longitude == null) return { minutes: gap, fee }
     const base = { latitude: Number(row.base_latitude), longitude: Number(row.base_longitude) }
-    if (!Number.isFinite(base.latitude) || !Number.isFinite(base.longitude)) return gap
-    return estimateTravelMinutes(distanceKm(base, customer), row.travel_mode)
+    if (!Number.isFinite(base.latitude) || !Number.isFinite(base.longitude)) return { minutes: gap, fee }
+    return { minutes: estimateTravelMinutes(distanceKm(base, customer), row.travel_mode), fee }
 }
+
+export const resolveTravelMinutes = async (
+    providerId: string,
+    customer: Coordinates | null,
+    client?: PoolClient,
+): Promise<number | null> => (await resolveTravel(providerId, customer, client)).minutes
 
 export const readWeeklySlots = async (
     providerId: string,
