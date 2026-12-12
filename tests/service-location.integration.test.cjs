@@ -34,7 +34,7 @@ const login = async email => {
 
 const locationRow = () => pool.query(
     `SELECT base_address, base_postal_code, base_complement, base_latitude, base_longitude,
-            radius_km, travel_fee_mode, travel_fee_per_km
+            radius_km, travel_fee_mode, travel_fee_fixed, travel_fee_per_km
      FROM providers WHERE id = $1`,
     [providerId],
 )
@@ -73,7 +73,8 @@ after(async () => {
                 base_longitude = $6,
                 radius_km = $7,
                 travel_fee_mode = $8,
-                travel_fee_per_km = $9
+                travel_fee_per_km = $9,
+                travel_fee_fixed = $10
              WHERE id = $1`,
             [
                 providerId,
@@ -85,6 +86,7 @@ after(async () => {
                 snapshot.radius_km,
                 snapshot.travel_fee_mode,
                 snapshot.travel_fee_per_km,
+                snapshot.travel_fee_fixed,
             ],
         )
     }
@@ -183,7 +185,7 @@ test('unknown or conflicting address is refused and leaves the saved point uncha
     assert.equal(row.rows[0].base_postal_code, '01310100')
 })
 
-test('radius is one of 3, 5, 8 or 10 and travel fee is included, on request or per km', async () => {
+test('radius is one of 3, 5, 8 or 10 and travel fee is included, fixed or per km', async () => {
     const radius = await save(paulista({ radius_km: 4 }))
     assert.equal(radius.status, 400)
     const perKmMissing = await save(paulista({ travel_fee_mode: 'per_km', travel_fee_per_km: null }))
@@ -197,16 +199,66 @@ test('radius is one of 3, 5, 8 or 10 and travel fee is included, on request or p
     assert.equal(included.body.data.travel_fee_mode, 'included')
     assert.equal(included.body.data.travel_fee_per_km, null)
 
+    // Plano 059 (AC-01): "sob consulta" deixou de existir.
     const onRequest = await save(paulista({ radius_km: 3, travel_fee_mode: 'on_request' }))
-    assert.equal(onRequest.status, 200)
-    assert.equal(onRequest.body.data.travel_fee_mode, 'on_request')
-    assert.equal(onRequest.body.data.travel_fee_per_km, null)
+    assert.equal(onRequest.status, 400)
+
+    const fixed = await save(paulista({ radius_km: 3, travel_fee_mode: 'fixed', travel_fee_fixed: 15 }))
+    assert.equal(fixed.status, 200)
+    assert.equal(fixed.body.data.travel_fee_mode, 'fixed')
+    assert.equal(fixed.body.data.travel_fee_fixed, 15)
+    assert.equal(fixed.body.data.travel_fee_per_km, null)
+    const reread = await request('/providers/service-location', 'GET', undefined, groomer)
+    assert.equal(reread.body.data.travel_fee_fixed, 15)
 
     const perKm = await save(paulista({ radius_km: 10, travel_fee_mode: 'per_km', travel_fee_per_km: 12.5 }))
     assert.equal(perKm.status, 200)
     assert.equal(perKm.body.data.radius_km, 10)
     assert.equal(perKm.body.data.travel_fee_mode, 'per_km')
     assert.equal(Number(perKm.body.data.travel_fee_per_km), 12.5)
+    // Trocar de modalidade limpa o valor da anterior.
+    assert.equal(perKm.body.data.travel_fee_fixed, null)
+    const row = (await locationRow()).rows[0]
+    assert.equal(row.travel_fee_fixed, null)
+})
+
+test('fixed and per km fees accept only positive money with two decimals up to 100000 (AC-01, AC-mascara)', async () => {
+    const before = (await locationRow()).rows[0]
+    const refused = [
+        { travel_fee_mode: 'fixed', travel_fee_fixed: null },
+        { travel_fee_mode: 'fixed' },
+        { travel_fee_mode: 'fixed', travel_fee_fixed: 0 },
+        { travel_fee_mode: 'fixed', travel_fee_fixed: -5 },
+        { travel_fee_mode: 'fixed', travel_fee_fixed: 15.555 },
+        { travel_fee_mode: 'fixed', travel_fee_fixed: 100000.01 },
+        { travel_fee_mode: 'fixed', travel_fee_fixed: '15' },
+        { travel_fee_mode: 'per_km', travel_fee_per_km: 0 },
+        { travel_fee_mode: 'per_km', travel_fee_per_km: 2.005 },
+        { travel_fee_mode: 'per_km', travel_fee_per_km: 100001 },
+        // Valor do campo errado para a modalidade.
+        { travel_fee_mode: 'fixed', travel_fee_fixed: 15, travel_fee_per_km: 2 },
+        { travel_fee_mode: 'per_km', travel_fee_per_km: 2, travel_fee_fixed: 15 },
+        { travel_fee_mode: 'included', travel_fee_fixed: 15 },
+    ]
+    for (const fee of refused) {
+        const result = await save({ ...paulista({ travel_fee_per_km: undefined }), ...fee })
+        assert.equal(result.status, 400, JSON.stringify(fee))
+    }
+    const after = (await locationRow()).rows[0]
+    assert.deepEqual(after, before)
+
+    const top = await save(paulista({ travel_fee_mode: 'fixed', travel_fee_fixed: 100000, travel_fee_per_km: undefined }))
+    assert.equal(top.status, 200)
+    assert.equal(top.body.data.travel_fee_fixed, 100000)
+    const cents = await save(paulista({ travel_fee_mode: 'fixed', travel_fee_fixed: 15.5, travel_fee_per_km: undefined }))
+    assert.equal(cents.status, 200)
+    assert.equal(cents.body.data.travel_fee_fixed, 15.5)
+})
+
+test('database refuses the old on request mode and mismatched values', async () => {
+    await assert.rejects(pool.query("UPDATE providers SET travel_fee_mode = 'on_request', travel_fee_per_km = NULL, travel_fee_fixed = NULL WHERE id = $1", [providerId]))
+    await assert.rejects(pool.query("UPDATE providers SET travel_fee_mode = 'fixed', travel_fee_fixed = NULL, travel_fee_per_km = NULL WHERE id = $1", [providerId]))
+    await assert.rejects(pool.query("UPDATE providers SET travel_fee_mode = 'included', travel_fee_fixed = 10, travel_fee_per_km = NULL WHERE id = $1", [providerId]))
 })
 
 test('saved radius is the limit used when a tutor searches', async () => {

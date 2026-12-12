@@ -182,3 +182,111 @@ test('unavailable slot and two pets same instant keep a single occupancy', async
     assert.equal(second.status, 409)
     assert.equal((await pool.query('SELECT id FROM bookings WHERE customer_id = $1 AND booking_status <> $2', [ids.tutor, 'cancelled'])).rowCount, 1)
 })
+
+// Plano 059: taxa de deslocamento no resumo e no pedido (AC-03, AC-04, AC-05).
+const setFee = (mode, fixed = null, perKm = null, baseLat = -30.0346, baseLon = -51.2177) => pool.query(
+    `UPDATE providers SET travel_fee_mode = $2, travel_fee_fixed = $3, travel_fee_per_km = $4,
+        base_latitude = $5, base_longitude = $6 WHERE id = $1`,
+    [ids.provider, mode, fixed, perKm, baseLat, baseLon],
+)
+// 3,7 km em linha reta ao norte da base: ida e volta = 3,7 × 1,4 × 2 = 10,36 → 10,4 km.
+const customer = { customer_latitude: -30.0346 + 3.7 / 111.195, customer_longitude: -51.2177 }
+const laterSlot = (list, ref, hours = 3) => list.find(at => new Date(at).getTime() - new Date(ref).getTime() >= hours * 3600000)
+const slotsAt = (coords = customer, pet = ids.small) => request(
+    `/bookings/slots?provider_service_id=${ids.offer}&pet_id=${pet}&date=${date}`
+    + (coords ? `&customer_latitude=${coords.customer_latitude}&customer_longitude=${coords.customer_longitude}` : ''),
+    'GET', undefined, tutorToken,
+)
+
+test('slots bring travel fee and total for each mode (plano 059)', async t => {
+    t.after(() => setFee(null))
+    await setFee(null)
+    const none = (await slotsAt()).body.data
+    assert.equal(none.travel_fee, null)
+    assert.equal(none.total_price, none.price)
+
+    await setFee('included')
+    const included = (await slotsAt()).body.data
+    assert.deepEqual(included.travel_fee, { mode: 'included', amount: 0, per_km: null, round_trip_km: null })
+    assert.equal(included.total_price, included.price)
+
+    await setFee('fixed', 15)
+    const fixed = (await slotsAt()).body.data
+    assert.deepEqual(fixed.travel_fee, { mode: 'fixed', amount: 15, per_km: null, round_trip_km: null })
+    assert.equal(fixed.total_price, fixed.price + 15)
+
+    await setFee('per_km', null, 2)
+    const perKm = (await slotsAt()).body.data
+    assert.deepEqual(perKm.travel_fee, { mode: 'per_km', amount: 20.8, per_km: 2, round_trip_km: 10.4 })
+    assert.equal(perKm.total_price, perKm.price + 20.8)
+
+    // AC-04: sem coordenadas do tutor, a tarifa aparece e o valor não é inventado.
+    const unknown = (await slotsAt(null)).body.data
+    assert.deepEqual(unknown.travel_fee, { mode: 'per_km', amount: null, per_km: 2, round_trip_km: null })
+    assert.equal(unknown.total_price, null)
+})
+
+test('booking stores the fee computed by the API, ignores client values and keeps it after profile changes and reschedule (plano 059, AC-05)', async t => {
+    t.after(() => setFee(null))
+    await setFee('per_km', null, 2)
+    const slots = (await slotsAt()).body.data
+    const created = await book(slots.slots[0], ids.small, ids.offer, {
+        ...customer,
+        // Campos fora do contrato: a API não aceita valor de taxa vindo do app.
+    })
+    assert.equal(created.status, 201, JSON.stringify(created.body))
+    const booking = created.body.data.booking
+    assert.equal(booking.travel_fee_mode, 'per_km')
+    assert.equal(booking.travel_fee_amount, 20.8)
+    assert.equal(booking.travel_fee_per_km, 2)
+    assert.equal(booking.travel_round_trip_km, 10.4)
+    assert.equal(booking.total_price, slots.price + 20.8)
+
+    // Taxa vinda do corpo é descartada: vale a calculada pela API.
+    const mediumSlots = (await slotsAt(customer, ids.medium)).body.data.slots
+    const forged = await book(laterSlot(mediumSlots, slots.slots[0], 3), ids.medium, ids.offer, {
+        ...customer, travel_fee_amount: 0, travel_fee_mode: 'included', total_price: 1,
+    })
+    assert.equal(forged.status, 201, JSON.stringify(forged.body))
+    assert.equal(forged.body.data.booking.travel_fee_amount, 20.8)
+    assert.equal(forged.body.data.booking.travel_fee_mode, 'per_km')
+
+    await setFee('fixed', 99)
+    const reread = (await request(`/bookings/${booking.id}`)).body.data
+    assert.equal(reread.travel_fee_mode, 'per_km')
+    assert.equal(reread.travel_fee_amount, 20.8)
+    assert.equal(reread.total_price, slots.price + 20.8)
+    const listed = (await request('/bookings')).body.data
+    const item = (Array.isArray(listed) ? listed : listed.bookings ?? listed.items ?? []).find(entry => entry.id === booking.id)
+    assert.ok(item, JSON.stringify(listed).slice(0, 300))
+    assert.equal(item.travel_fee_amount, 20.8)
+    assert.equal(item.total_price, slots.price + 20.8)
+
+    // Libera a agenda do pedido forjado para o reagendamento achar um horário livre.
+    await pool.query('DELETE FROM bookings WHERE id = $1', [forged.body.data.booking.id])
+    const target = laterSlot((await slotsAt()).body.data.slots, booking.scheduled_at, 2.5)
+    assert.ok(target)
+    const moved = await request(`/bookings/${booking.id}/schedule`, 'PATCH', { scheduled_at: target }, professionalToken)
+    assert.equal(moved.status, 200, JSON.stringify(moved.body))
+    assert.equal(moved.body.data.travel_fee_amount, 20.8)
+    assert.equal(moved.body.data.travel_fee_mode, 'per_km')
+})
+
+test('per km booking without coordinates stays to be agreed and old bookings keep service price as total (plano 059, AC-04)', async t => {
+    t.after(() => setFee(null))
+    await setFee('per_km', null, 2)
+    const slots = (await slotsAt(null)).body.data
+    const created = await book(slots.slots[0])
+    assert.equal(created.status, 201, JSON.stringify(created.body))
+    const booking = created.body.data.booking
+    assert.equal(booking.travel_fee_mode, 'per_km')
+    assert.equal(booking.travel_fee_amount, null)
+    assert.equal(booking.travel_round_trip_km, null)
+    assert.equal(booking.total_price, null)
+
+    await setFee(null)
+    const old = await book(laterSlot(slots.slots, slots.slots[0]), ids.medium)
+    assert.equal(old.status, 201, JSON.stringify(old.body))
+    assert.equal(old.body.data.booking.travel_fee_mode, null)
+    assert.equal(old.body.data.booking.total_price, old.body.data.booking.price)
+})
