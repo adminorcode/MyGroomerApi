@@ -7,6 +7,8 @@ import { withTransaction } from '../../shared/db/transaction'
 import { col, databaseError, execute, sql } from '../../shared/db/drizzle'
 import { AppError } from '../../shared/errors'
 import { QueryType } from '../../types/pagination.types'
+import { ADMIN_AUDIT_ACTIONS, ADMIN_AUDIT_TARGETS } from '../admin-audit/admin-audit.actions'
+import { diffFields, recordAdminAction, updateActionFor } from '../admin-audit/admin-audit.service'
 import { findCategoryById } from './category.service'
 import { categories, services } from './catalog.table'
 import { CreateService, Service, ServiceWithCategory, UpdateService } from './service.types'
@@ -82,22 +84,44 @@ export const findServiceById = async (serviceId: string): Promise<ServiceWithCat
     }
 }
 
-export const insertService = async (input: CreateService): Promise<Service | null> => {
+const snapshot = (service: Service) => ({
+    name: service.name,
+    image: service.image ?? null,
+    description: service.description ?? null,
+    category_id: service.category_id ?? null,
+    is_active: service.is_active,
+})
+
+export const insertService = async (input: CreateService, actorId: string): Promise<Service | null> => {
     await assertActiveCategory(input.category_id)
+    let created: Service | null
     try {
-        const result = await execute<Service>(undefined, sql`
-            INSERT INTO ${services} (name, image, description, category_id)
-            VALUES (${input.name}, ${input.image ?? null}, ${input.description ?? null}, ${input.category_id})
-            RETURNING *
-        `)
-        await deleteCachePattern('services:all:*')
-        return result.rows[0] || null
+        created = await withTransaction(async client => {
+            const result = await execute<Service>(client, sql`
+                INSERT INTO ${services} (name, image, description, category_id)
+                VALUES (${input.name}, ${input.image ?? null}, ${input.description ?? null}, ${input.category_id})
+                RETURNING *
+            `)
+            const service = result.rows[0] || null
+            if (service) {
+                await recordAdminAction(client, {
+                    actorId,
+                    action: ADMIN_AUDIT_ACTIONS.SERVICE_CREATE,
+                    targetType: ADMIN_AUDIT_TARGETS.SERVICE,
+                    targetId: service.id,
+                    changes: { after: snapshot(service) },
+                })
+            }
+            return service
+        })
     } catch (error) {
         return rejectDuplicateName(error)
     }
+    await deleteCachePattern('services:all:*')
+    return created
 }
 
-export const modifyService = async (serviceId: string, update: UpdateService): Promise<Service | null> => {
+export const modifyService = async (serviceId: string, update: UpdateService, actorId: string): Promise<Service | null> => {
     if (update.category_id) await assertActiveCategory(update.category_id)
     const assignments: SQL[] = []
     if (update.name !== undefined) assignments.push(sql`${col(services.name)} = ${update.name}`)
@@ -107,37 +131,66 @@ export const modifyService = async (serviceId: string, update: UpdateService): P
     if (update.is_active !== undefined) assignments.push(sql`${col(services.is_active)} = ${update.is_active}`)
     if (assignments.length === 0) throw new AppError('Informe pelo menos um campo', 400)
     assignments.push(sql`${col(services.updated_at)} = NOW()`)
+    let updated: Service | null
     try {
-        const result = await execute<Service>(undefined, sql`
-            UPDATE ${services}
-            SET ${sql.join(assignments, sql`, `)}
-            WHERE ${services.id} = ${serviceId}
-            RETURNING *
-        `)
-        await deleteCachePattern('services:all:*')
-        await deleteCache(CACHE_KEYS.SERVICE_BY_ID(serviceId))
-        if (result.rows[0]) await setCache(CACHE_KEYS.SERVICE_BY_ID(serviceId), result.rows[0], CACHE_TTL.SERVICES)
-        return result.rows[0] || null
+        updated = await withTransaction(async client => {
+            const current = await execute<Service>(client, sql`
+                SELECT * FROM ${services} WHERE ${services.id} = ${serviceId} FOR UPDATE
+            `)
+            const before = current.rows[0]
+            if (!before) return null
+            const result = await execute<Service>(client, sql`
+                UPDATE ${services}
+                SET ${sql.join(assignments, sql`, `)}
+                WHERE ${services.id} = ${serviceId}
+                RETURNING *
+            `)
+            const after = result.rows[0]
+            const changes = diffFields(snapshot(before), snapshot(after))
+            await recordAdminAction(client, {
+                actorId,
+                action: updateActionFor(changes, {
+                    update: ADMIN_AUDIT_ACTIONS.SERVICE_UPDATE,
+                    activate: ADMIN_AUDIT_ACTIONS.SERVICE_ACTIVATE,
+                    deactivate: ADMIN_AUDIT_ACTIONS.SERVICE_DEACTIVATE,
+                }),
+                targetType: ADMIN_AUDIT_TARGETS.SERVICE,
+                targetId: serviceId,
+                changes,
+            })
+            return after
+        })
     } catch (error) {
         return rejectDuplicateName(error)
     }
+    await deleteCachePattern('services:all:*')
+    await deleteCache(CACHE_KEYS.SERVICE_BY_ID(serviceId))
+    if (updated) await setCache(CACHE_KEYS.SERVICE_BY_ID(serviceId), updated, CACHE_TTL.SERVICES)
+    return updated
 }
 
-export const removeService = async (serviceId: string): Promise<'deleted' | 'not_found' | 'in_use'> => {
+export const removeService = async (serviceId: string, actorId: string): Promise<'deleted' | 'not_found' | 'in_use'> => {
     try {
         const result = await withTransaction(async client => {
-            const existing = await execute(client, sql`
-                SELECT ${services.id} AS id
-                FROM ${services}
+            const existing = await execute<Service>(client, sql`
+                SELECT * FROM ${services}
                 WHERE ${services.id} = ${serviceId}
                 FOR UPDATE
             `)
-            if ((existing.rowCount ?? 0) === 0) return 'not_found' as const
+            const before = existing.rows[0]
+            if (!before) return 'not_found' as const
             const linked = await execute(client, sql`
                 SELECT 1 FROM provider_services WHERE service_id = ${serviceId} LIMIT 1
             `)
             if ((linked.rowCount ?? 0) > 0) return 'in_use' as const
             await execute(client, sql`DELETE FROM ${services} WHERE ${services.id} = ${serviceId}`)
+            await recordAdminAction(client, {
+                actorId,
+                action: ADMIN_AUDIT_ACTIONS.SERVICE_DELETE,
+                targetType: ADMIN_AUDIT_TARGETS.SERVICE,
+                targetId: serviceId,
+                changes: { before: snapshot(before) },
+            })
             return 'deleted' as const
         })
         if (result === 'deleted') {

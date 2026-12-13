@@ -21,7 +21,7 @@ export const getReviews = async (req: Request, res: Response) => {
 }
 
 export const getReviewById = async (req: Request, res: Response) => {
-    const review = await getReviewByIdForActor(req.params.reviewId as string)
+    const review = await getReviewByIdForActor(req.params.reviewId as string, req.user)
     if (!review) {
         res.status(404).json({ message: 'Avaliação não encontrada' })
         return

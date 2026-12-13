@@ -27,7 +27,7 @@ Customers open the app, browse available services, pick a provider, book and pay
 | Scheduler | node-cron | Hourly job to trigger provider payouts after 24hr window |
 | Payments | Paystack | MoMo and card payments, webhooks, transfers, refunds |
 | Auth | JWT + Passport.js | Stateless auth with Google OAuth 2.0 support |
-| Email | Resend | Verification emails and password reset |
+| Email | SMTP (Hostinger) via Nodemailer | Verification, password reset and admin notices (standard template) |
 | Validation | Zod v4 | Schema-first input validation on all endpoints |
 | Logging | Winston + Morgan | Structured logs with HTTP request tracking |
 | Rate Limiting | express-rate-limit | Brute force protection on auth endpoints |
@@ -216,7 +216,7 @@ GET    /api/v1/conversations/:conversationId/messages
 - RabbitMQ (Docker recommended)
 - Paystack account (test mode)
 - Google Cloud Console OAuth credentials
-- Resend account
+- SMTP mailbox (Hostinger: smtp.hostinger.com, port 465 with SSL)
 
 ### Setup
 
@@ -263,7 +263,12 @@ GOOGLE_CALLBACK_URL=http://localhost:3000/api/v1/auth/google/callback
 
 GEOAPIFY_API_KEY=your_geoapify_key
 
-RESEND_API_KEY=re_...
+SMTP_HOST=smtp.hostinger.com
+SMTP_PORT=465
+SMTP_USER=contato@your-domain
+SMTP_PASS=your_mailbox_password
+# Required outside NODE_ENV=production: every email goes to this inbox
+MAIL_REDIRECT_TO=your_test_inbox
 ```
 
 ---

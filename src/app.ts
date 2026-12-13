@@ -29,7 +29,9 @@ export const createApp = () => {
             (req.method === 'POST' && req.path === '/api/v1/providers/me/gallery')
         const petWrite = (req.method === 'POST' && req.path === '/api/v1/pets') ||
             (req.method === 'PATCH' && /^\/api\/v1\/pets\/[^/]+$/.test(req.path))
-        if (registration || publicPhoto || petWrite) next()
+        // 067: denúncia com fotos opcionais; o corpo é lido na rota, depois da autenticação.
+        const abuseReport = req.method === 'POST' && req.path === '/api/v1/reports'
+        if (registration || publicPhoto || petWrite || abuseReport) next()
         else defaultJson(req, res, next)
     })
     app.use(cors())

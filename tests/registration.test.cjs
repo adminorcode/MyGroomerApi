@@ -18,7 +18,9 @@ test('CPF/CNPJ check digits and Brazilian phone are checked', () => {
 
 test('Continue requires all fields and a type; draft accepts incomplete fields', () => {
     assert.equal(saveRegistrationSchema.safeParse(complete).success, true)
-    for (const key of ['name','email','phone_number','document','experience','certifications']) {
+    // Ticket 062 (D13): certificações ou formação é opcional.
+    assert.equal(saveRegistrationSchema.safeParse({...complete,certifications:''}).success, true)
+    for (const key of ['name','email','phone_number','document','experience']) {
         assert.equal(saveRegistrationSchema.safeParse({...complete,[key]:''}).success, false, key)
     }
     assert.equal(saveRegistrationSchema.safeParse({...complete,professional_type_ids:[]}).success, false)

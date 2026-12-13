@@ -11,6 +11,7 @@ import { isLocalTestMode } from '../../config/runtime.config'
 import { withTransaction } from '../../shared/db/transaction'
 import { PoolClient } from 'pg'
 import { writeRegistration } from '../provider/registration.service'
+import { SUSPENDED_LOGIN_MESSAGE } from './account-status'
 
 
 export const registerUser = async (user:RegisterInput)=>{
@@ -123,6 +124,12 @@ export const loginUser = async (email:string, user_password:string) => {
             throw new AppError('E-mail ou senha inválidos', 401)
         }
 
+        // 065 (D05): conta suspensa não entra. Conferido depois da senha para não revelar a
+        // situação da conta a quem não tem a credencial.
+        if (existingUser.suspended_at){
+            throw new AppError(SUSPENDED_LOGIN_MESSAGE, 403)
+        }
+
         const payload={
             id: existingUser.id,
             role: existingUser.role,
@@ -133,7 +140,11 @@ export const loginUser = async (email:string, user_password:string) => {
         // sign token
         const token = generateJwtToken(payload)
 
-        const { password, email_verification_token, forgot_password_token, ...safeUser } = existingUser
+        const {
+            password, email_verification_token, forgot_password_token,
+            suspended_at, suspension_reason, suspended_by, account_notice_status, account_notice_recorded_at,
+            ...safeUser
+        } = existingUser
 
         return {
             success: true,

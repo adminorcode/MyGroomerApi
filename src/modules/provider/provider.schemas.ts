@@ -166,7 +166,8 @@ export const saveServiceLocationSchema = z.object({
         z.string().max(120, 'O complemento deve ter no máximo 120 caracteres').nullable().optional(),
     ),
     radius_km: z.union([z.literal(3), z.literal(5), z.literal(8), z.literal(10)], { error: 'Escolha um raio de 3, 5, 8 ou 10 km' }),
-    travel_fee_mode: z.enum(['included', 'on_request', 'per_km'], { error: 'Escolha a taxa de deslocamento' }),
+    travel_fee_mode: z.enum(['included', 'fixed', 'per_km'], { error: 'Escolha a taxa de deslocamento' }),
+    travel_fee_fixed: z.number().positive('Informe o valor fixo').max(100000, 'O valor fixo deve ser de no máximo 100000').nullable().optional(),
     travel_fee_per_km: z.number().positive('Informe o valor por quilômetro').max(100000, 'O valor por quilômetro deve ser de no máximo 100000').nullable().optional(),
 }).strict().superRefine((data, ctx) => {
     const hasLatitude = data.latitude != null
@@ -177,16 +178,21 @@ export const saveServiceLocationSchema = z.object({
     if (!hasLatitude && !data.postal_code) {
         ctx.addIssue({ code: 'custom', path: ['postal_code'], message: 'Informe o endereço ou o CEP' })
     }
-    if (data.travel_fee_mode === 'per_km') {
-        if (data.travel_fee_per_km == null) {
-            ctx.addIssue({ code: 'custom', path: ['travel_fee_per_km'], message: 'Informe o valor por quilômetro' })
-        } else if (!atMostTwoDecimals(data.travel_fee_per_km)) {
-            ctx.addIssue({ code: 'custom', path: ['travel_fee_per_km'], message: 'O valor por quilômetro deve ter no máximo duas casas decimais' })
+    // Plano 059: cada modalidade aceita só o próprio valor.
+    const fields = [
+        { mode: 'fixed', key: 'travel_fee_fixed', value: data.travel_fee_fixed, label: 'o valor fixo', title: 'O valor fixo', only: 'no valor fixo' },
+        { mode: 'per_km', key: 'travel_fee_per_km', value: data.travel_fee_per_km, label: 'o valor por quilômetro', title: 'O valor por quilômetro', only: 'na faixa por km' },
+    ] as const
+    for (const field of fields) {
+        if (data.travel_fee_mode === field.mode) {
+            if (field.value == null) {
+                ctx.addIssue({ code: 'custom', path: [field.key], message: `Informe ${field.label}` })
+            } else if (!atMostTwoDecimals(field.value)) {
+                ctx.addIssue({ code: 'custom', path: [field.key], message: `${field.title} deve ter no máximo duas casas decimais` })
+            }
+        } else if (field.value != null) {
+            ctx.addIssue({ code: 'custom', path: [field.key], message: `${field.title} só vale ${field.only}` })
         }
-        return
-    }
-    if (data.travel_fee_per_km != null) {
-        ctx.addIssue({ code: 'custom', path: ['travel_fee_per_km'], message: 'O valor por quilômetro só vale na faixa por km' })
     }
 })
 

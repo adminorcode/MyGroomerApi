@@ -29,6 +29,11 @@ type RequestRow = {
     tutor_products: string | null
     duration_minutes: number | null
     travel_minutes: number | null
+    travel_fee_mode: 'included' | 'fixed' | 'per_km' | null
+    travel_fee_amount: string | number | null
+    travel_fee_per_km: string | number | null
+    travel_round_trip_km: string | number | null
+    total_price: string | number | null
 }
 
 const asNumberOrNull = (value: string | number | null): number | null => {
@@ -62,7 +67,17 @@ export const listProviderRequests = async (providerId: string, query: ProviderRe
                 (pets.photo_id IS NOT NULL) AS pet_has_stored_photo,
                 b.tutor_products,
                 b.duration_minutes,
-                b.travel_minutes::int AS travel_minutes
+                b.travel_minutes::int AS travel_minutes,
+                b.travel_fee_mode,
+                b.travel_fee_amount,
+                b.travel_fee_per_km,
+                b.travel_round_trip_km,
+                -- Plano 059: serviço + deslocamento gravados; sem taxa gravada, o serviço; por km a combinar, null.
+                CASE
+                    WHEN b.travel_fee_mode IS NULL THEN COALESCE(b.service_price, ${providerServices.price})
+                    WHEN b.travel_fee_amount IS NULL THEN NULL
+                    ELSE COALESCE(b.service_price, ${providerServices.price}) + b.travel_fee_amount
+                END AS total_price
              FROM bookings b
              JOIN ${providerServices} ON provider_services.id = b.provider_service_id
              LEFT JOIN services ON services.id = provider_services.service_id
@@ -102,6 +117,11 @@ export const listProviderRequests = async (providerId: string, query: ProviderRe
             scheduled_at: new Date(row.scheduled_at).toISOString(),
             customer_location: row.customer_location,
             price: asNumberOrNull(row.price),
+            travel_fee_mode: row.travel_fee_mode,
+            travel_fee_amount: asNumberOrNull(row.travel_fee_amount),
+            travel_fee_per_km: asNumberOrNull(row.travel_fee_per_km),
+            travel_round_trip_km: asNumberOrNull(row.travel_round_trip_km),
+            total_price: asNumberOrNull(row.total_price),
             pet_weight_kg: row.pet_weight_kg == null || row.pet_weight_kg === '' ? null : Number(row.pet_weight_kg),
             pet_photo_url: row.pet_photo_url,
             pet_photo_id: row.pet_photo_id,

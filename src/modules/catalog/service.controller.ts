@@ -6,7 +6,7 @@ import { fetchAllServices, findServiceById, insertService, modifyService, remove
 const IN_USE = 'Não é possível excluir um serviço que já tem oferta de profissional'
 
 export const createService = async (req: Request, res: Response) => {
-    const created = await insertService(req.body)
+    const created = await insertService(req.body, req.user!.id)
     if (!created) throw new AppError('Não foi possível salvar o serviço', 500)
     res.status(201).json({ success: true, message: 'Serviço criado com sucesso', data: created })
 }
@@ -40,7 +40,7 @@ export const getServiceById = async (req: Request, res: Response) => {
 }
 
 export const updateService = async (req: Request, res: Response) => {
-    const result = await modifyService(req.params.serviceId as string, req.body)
+    const result = await modifyService(req.params.serviceId as string, req.body, req.user!.id)
     if (!result) throw new AppError('Serviço não encontrado', 404)
     res.status(200).json({
         success: true,
@@ -50,7 +50,7 @@ export const updateService = async (req: Request, res: Response) => {
 }
 
 export const removeService = async (req: Request, res: Response) => {
-    const result = await deleteServiceRecord(req.params.serviceId as string)
+    const result = await deleteServiceRecord(req.params.serviceId as string, req.user!.id)
     if (result === 'not_found') throw new AppError('Serviço não encontrado', 404)
     if (result === 'in_use') throw new AppError(IN_USE, 409)
     res.status(200).json({

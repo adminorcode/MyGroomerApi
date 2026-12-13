@@ -34,6 +34,10 @@ export const validateRuntime = (): void => {
         if (!process.env[name]?.trim()) throw new Error(`Missing required configuration: ${name}`)
     }
     if (process.env.JWT_SECRET!.length < 32) throw new Error('JWT_SECRET must contain at least 32 characters')
+    // 073: os links dos e-mails (senha, confirmação, convite) usam CLIENT_URL; sem http(s) saem sem botão.
+    if (!isLocalTestMode() && !/^https?:\/\//i.test(process.env.CLIENT_URL?.trim() ?? '')) {
+        throw new Error('CLIENT_URL must be an http(s) URL outside local test mode')
+    }
     if (!isLocalTestMode() && !isGoogleAuthEnabled() && !isGoogleAuthOptional()) {
         throw new Error('Configure Google OAuth, set GOOGLE_AUTH_OPTIONAL=true or enable LOCAL_TEST_MODE for local development')
     }
@@ -72,4 +76,13 @@ export const assertE2eDatabase = (): void => {
     if (!e2eDatabaseName.test(database.pathname.replace(/^\//, ''))) {
         throw new Error('E2E reset is restricted to the local mygroomer_e2e database')
     }
+}
+
+/**
+ * 070 (D16): e-mail do primeiro admin. No boot sem admin ativo, a API convida este e-mail.
+ * Vazio ou ausente: nada acontece. O valor nunca vai para log.
+ */
+export const firstAdminEmail = (): string | null => {
+    const value = process.env.FIRST_ADMIN_EMAIL?.trim().toLowerCase()
+    return value ? value : null
 }

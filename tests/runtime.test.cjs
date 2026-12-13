@@ -43,7 +43,7 @@ test('production requires Google OAuth unless GOOGLE_AUTH_OPTIONAL is set', () =
     Object.assign(process.env, {
         NODE_ENV: 'production', LOCAL_TEST_MODE: 'false',
         DATABASE_URL: 'postgresql://postgres:5432/tiodepet', REDIS_URL: 'redis://redis:6379',
-        RABBITMQ_URL: 'amqp://rabbitmq:5672', JWT_SECRET: 'x'.repeat(32),
+        RABBITMQ_URL: 'amqp://rabbitmq:5672', JWT_SECRET: 'x'.repeat(32), CLIENT_URL: 'https://tiodepet.example',
         GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', GOOGLE_CALLBACK_URL: '', GOOGLE_AUTH_OPTIONAL: '',
     })
     try {
@@ -90,8 +90,9 @@ test('all gateway entry points reject local mode before HTTP calls', async () =>
 })
 
 test('local email does not require provider credentials', async () => {
-    delete process.env.RESEND_API_KEY
-    const result = await require('../dist/integrations/email/email').sendEmail('demo@example.test', { subject:'Test', html:'Test' })
+    delete process.env.SMTP_USER
+    delete process.env.SMTP_PASS
+    const result = await require('../dist/integrations/email/email').sendEmail('demo@example.test', { subject:'Test', html:'Test', text:'Test' })
     assert.equal(result.id, 'local-test-email-not-sent')
 })
 
@@ -178,7 +179,8 @@ test('migrated modules keep payment boundaries and shared errors', () => {
         const moduleName = path.basename(path.dirname(file))
         assert.equal(source.includes('paystack.utils'), false, file)
         assert.equal(source.includes('api.paystack.co'), false, file)
-        assert.equal(source.includes('resend'), false, file)
+        // 073: e-mail só passa por integrations/email; módulo não importa o fornecedor.
+        assert.doesNotMatch(source, /(from\s+|require\(\s*|import\(\s*)['"](resend|nodemailer)['"]/, file)
         const importedRepo = source.match(repoImport)
         if (importedRepo) assert.equal(importedRepo[1], moduleName, file)
     }

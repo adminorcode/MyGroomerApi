@@ -17,6 +17,7 @@ let groomer
 let originalRules = null
 let originalTosaActive = true
 let originalLarge = null
+let originalFee = null
 
 const request = async (route, method = 'GET', body, token) => {
     const response = await fetch(base + route, {
@@ -50,10 +51,18 @@ before(async () => {
     originalTosaActive = tosa.rows[0].is_active
     const banho = await pool.query('SELECT price_large FROM provider_services WHERE id = $1', [banhoId])
     originalLarge = banho.rows[0].price_large
+    const fee = await pool.query('SELECT travel_fee_mode, travel_fee_fixed, travel_fee_per_km FROM providers WHERE id = $1', [demoProviderId])
+    originalFee = fee.rows[0]
 })
 
 after(async () => {
     await pool.query('UPDATE providers SET attendance_rules = $2 WHERE id = $1', [demoProviderId, originalRules])
+    if (originalFee) {
+        await pool.query(
+            'UPDATE providers SET travel_fee_mode = $2, travel_fee_fixed = $3, travel_fee_per_km = $4 WHERE id = $1',
+            [demoProviderId, originalFee.travel_fee_mode, originalFee.travel_fee_fixed, originalFee.travel_fee_per_km],
+        )
+    }
     await pool.query('UPDATE provider_services SET is_active = $2 WHERE id = $1', [tosaId, originalTosaActive])
     await pool.query('UPDATE provider_services SET price_large = $2 WHERE id = $1', [banhoId, originalLarge])
     await pool.query('DELETE FROM provider_services WHERE provider_id = $1 AND custom_name = $2', [demoProviderId, customName])
@@ -145,4 +154,21 @@ test('public profile lists active services, base price, reputation and attendanc
     assert.equal(detail.status, 200)
     assert.equal(detail.body.data.service_name, customName)
     assert.equal(detail.body.data.provider_name, 'Groomer de Teste')
+})
+
+test('public profile shows the travel fee mode and value (plano 059, AC-02)', async () => {
+    const setFee = (mode, fixed, perKm) => pool.query(
+        'UPDATE providers SET travel_fee_mode = $2, travel_fee_fixed = $3, travel_fee_per_km = $4 WHERE id = $1',
+        [demoProviderId, mode, fixed, perKm],
+    )
+    const read = async () => (await request(`/providers/${banhoId}/profile`, 'GET', undefined, tutor)).body.data.travel_fee
+
+    await setFee('included', null, null)
+    assert.deepEqual(await read(), { mode: 'included', amount: 0 })
+    await setFee('fixed', 15, null)
+    assert.deepEqual(await read(), { mode: 'fixed', amount: 15 })
+    await setFee('per_km', null, 2.5)
+    assert.deepEqual(await read(), { mode: 'per_km', amount: 2.5 })
+    await setFee(null, null, null)
+    assert.equal(await read(), null)
 })
