@@ -94,6 +94,8 @@ export type CoverageProvider = CoverageSearchRow & {
     next_available_on: string | null
 }
 
+import type { PublicTravelFee } from './travel-fee'
+
 export type PublicProfileService = {
     id: string
     name: string
@@ -122,6 +124,8 @@ export type PublicProfile = {
     review_count: number
     attendance_rules: string | null
     area: PublicProfileArea | null
+    /** Plano 059: modalidade e valor (fixo ou tarifa por km; 0 sem taxa). Null sem modalidade gravada. */
+    travel_fee: PublicTravelFee | null
     schedule: PublicProfileDay[]
     gallery: { id: string }[]
     services: PublicProfileService[]

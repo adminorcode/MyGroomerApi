@@ -9,7 +9,8 @@ export type TravelMode = (typeof TRAVEL_MODES)[number]
 export const isTravelMode = (value: unknown): value is TravelMode =>
     typeof value === 'string' && (TRAVEL_MODES as readonly string[]).includes(value)
 
-const ROUTE_DETOUR_FACTOR = 1.4
+/** Desvio da rota sobre a linha reta; o mesmo número serve ao tempo (036) e à taxa por km (059). */
+export const ROUTE_DETOUR_FACTOR = 1.4
 const TRAVEL_PROFILE: Record<TravelMode, { speedKmh: number, fixedMinutes: number }> = {
     vehicle: { speedKmh: 25, fixedMinutes: 5 },
     public_transport: { speedKmh: 15, fixedMinutes: 10 },
