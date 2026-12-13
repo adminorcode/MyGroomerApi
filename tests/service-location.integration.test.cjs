@@ -185,6 +185,25 @@ test('unknown or conflicting address is refused and leaves the saved point uncha
     assert.equal(row.rows[0].base_postal_code, '01310100')
 })
 
+test('unchanged address keeps the saved point without geocoding again', async () => {
+    const first = await save(paulista())
+    assert.equal(first.status, 200)
+    // Endereço que o geocodificador não acha, com um ponto já gravado.
+    await pool.query(
+        `UPDATE providers SET base_address = 'Rua sem mapa, 10', base_latitude = -23.55, base_longitude = -46.63
+          WHERE id = $1`,
+        [providerId],
+    )
+    const kept = await save(paulista({ address: 'Rua sem mapa, 10', travel_fee_mode: 'per_km', travel_fee_per_km: 2 }))
+    assert.equal(kept.status, 200)
+    assert.equal(kept.body.data.travel_fee_mode, 'per_km')
+    const after = await locationRow()
+    assert.equal(Number(after.rows[0].base_latitude), -23.55)
+    assert.equal(Number(after.rows[0].base_longitude), -46.63)
+    const moved = await save(paulista({ address: 'Rua sem mapa, 10', postal_code: '04344-000' }))
+    assert.equal(moved.status, 400)
+})
+
 test('radius is one of 3, 5, 8 or 10 and travel fee is included, fixed or per km', async () => {
     const radius = await save(paulista({ radius_km: 4 }))
     assert.equal(radius.status, 400)

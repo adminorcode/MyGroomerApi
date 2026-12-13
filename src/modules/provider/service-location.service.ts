@@ -85,6 +85,31 @@ export const readServiceLocation = async (providerId: string): Promise<ServiceLo
     return present(result.rows[0] as Parameters<typeof present>[0])
 }
 
+// Endereço e CEP iguais aos salvos: mantém o ponto já gravado em vez de
+// geocodificar de novo (a nova busca pode falhar ou mover o ponto).
+const savedPointFor = async (providerId: string, address: string, postalCode: string | null) => {
+    const result = await execute(undefined, sql`
+        SELECT ${providers.base_address} AS base_address,
+               ${providers.base_postal_code} AS base_postal_code,
+               ${providers.base_latitude} AS base_latitude,
+               ${providers.base_longitude} AS base_longitude
+        FROM ${providers} WHERE ${providers.id} = ${providerId}
+    `)
+    const row = result.rows[0] as {
+        base_address: string | null
+        base_postal_code: string | null
+        base_latitude: string | number | null
+        base_longitude: string | number | null
+    } | undefined
+    if (!row || row.base_latitude == null || row.base_longitude == null) return null
+    if ((row.base_address ?? '').trim() !== address.trim()) return null
+    if ((row.base_postal_code ?? null) !== postalCode) return null
+    const latitude = Number(row.base_latitude)
+    const longitude = Number(row.base_longitude)
+    if (!inBrazil(latitude, longitude)) return null
+    return { latitude, longitude, label: address.trim() }
+}
+
 export const writeServiceLocation = async (
     providerId: string,
     input: SaveServiceLocationInput,
@@ -94,9 +119,8 @@ export const writeServiceLocation = async (
         && inBrazil(input.latitude, input.longitude)
     const resolved = pinned
         ? { latitude: input.latitude as number, longitude: input.longitude as number, label: input.address.trim() }
-        : postalCode
-            ? await locateBaseAddress(input.address, postalCode)
-            : null
+        : await savedPointFor(providerId, input.address, postalCode)
+            ?? (postalCode ? await locateBaseAddress(input.address, postalCode) : null)
     if (!resolved) throw new AppError('Não foi possível localizar este endereço.', 400)
 
     const complement = input.complement?.trim() ? input.complement.trim() : null
