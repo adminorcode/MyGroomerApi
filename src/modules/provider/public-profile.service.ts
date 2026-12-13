@@ -6,6 +6,7 @@ import { minutesToClock } from './weekly-availability.slots'
 import { PublicProfile, PublicProfileArea } from './provider.types'
 import { MAX_GALLERY_PHOTOS, PublicDescriptionInput, PublicPhotoInput } from './public-profile.schemas'
 import { providerGalleryPhotos, providerServices, providerWeekdays, providers } from './provider.table'
+import { publicTravelFee } from './travel-fee'
 
 const radii = new Set([3, 5, 8, 10])
 
@@ -28,6 +29,9 @@ export const presentPublicProfile = async (providerId: string): Promise<PublicPr
             ${providers.attendance_rules} AS attendance_rules,
             ${providers.base_address} AS base_address,
             ${providers.radius_km} AS radius_km,
+            ${providers.travel_fee_mode} AS travel_fee_mode,
+            ${providers.travel_fee_fixed} AS travel_fee_fixed,
+            ${providers.travel_fee_per_km} AS travel_fee_per_km,
             ${providers.public_photo_id} AS public_photo_id,
             users.name,
             users.profile_picture,
@@ -89,6 +93,11 @@ export const presentPublicProfile = async (providerId: string): Promise<PublicPr
         review_count: Number(row.review_count) || 0,
         attendance_rules: rulesOf(row.attendance_rules),
         area: radius != null && address.length > 0 ? { radius_km: radius, address } : null,
+        travel_fee: publicTravelFee({
+            travel_fee_mode: row.travel_fee_mode,
+            travel_fee_fixed: row.travel_fee_fixed,
+            travel_fee_per_km: row.travel_fee_per_km,
+        }),
         schedule: days.rows.map(day => ({
             weekday: Number(day.weekday),
             start: minutesToClock(Number(day.start_minute)),

@@ -180,6 +180,11 @@ export const createBookingForCustomer = async (actor: BookingActor, body: Create
             duration_minutes: prepared.duration_minutes,
             service_price: prepared.price,
             travel_minutes: prepared.travel_minutes,
+            // Plano 059: a taxa é recalculada aqui, nunca lida do corpo.
+            travel_fee_mode: prepared.travel_fee?.mode ?? null,
+            travel_fee_amount: prepared.travel_fee?.amount ?? null,
+            travel_fee_per_km: prepared.travel_fee?.per_km ?? null,
+            travel_round_trip_km: prepared.travel_fee?.round_trip_km ?? null,
         }
 
         try {

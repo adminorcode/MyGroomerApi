@@ -2,7 +2,8 @@ import { PoolClient } from 'pg'
 import { AppError } from '../../shared/errors'
 import { withTransaction } from '../../shared/db/transaction'
 import { lockProviderAgenda } from '../provider/agenda.service'
-import { readWeeklySlots, resolveTravelMinutes } from '../provider/weekly-availability.service'
+import { readWeeklySlots, resolveTravel } from '../provider/weekly-availability.service'
+import { totalPrice } from '../provider/travel-fee'
 import { saoPauloParts } from '../provider/weekly-availability.slots'
 import { findProviderServiceById } from '../provider/provider.service'
 import { isPetPhotoRequired } from '../../config/runtime.config'
@@ -52,10 +53,19 @@ export const prepareBookingSlots = async (ownerId: string, input: BookingSlotInp
         throw new AppError('Este serviço não tem preço e duração disponíveis para o porte do pet.', 409)
     }
     // Plano 036: a estimativa fica gravada no pedido para o aviso de conflito; não filtra horários.
-    const travel = await resolveTravelMinutes(offer.provider_id, customerCoordinates(input), client)
+    // Plano 059: a taxa de deslocamento sai da mesma leitura; o app só exibe.
+    const travel = await resolveTravel(offer.provider_id, customerCoordinates(input), client)
     const slots = (await readWeeklySlots(offer.provider_id, input.date, duration, client, input.exclude_booking_id))
         .filter(instant => new Date(instant).getTime() > Date.now())
-    return { slots, duration_minutes: duration, price, travel_minutes: travel, timezone: 'America/Sao_Paulo' as const }
+    return {
+        slots,
+        duration_minutes: duration,
+        price,
+        travel_minutes: travel.minutes,
+        travel_fee: travel.fee,
+        total_price: totalPrice(price, travel.fee),
+        timezone: 'America/Sao_Paulo' as const,
+    }
 }
 
 export const listBookingSlots = async (ownerId: string, input: BookingSlotInput) => (

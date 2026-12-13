@@ -270,3 +270,50 @@ test('AC-05 pending_today_count follows the Sao Paulo day and ignores the select
     assert.deepEqual(idsOf(await inbox('?group=accepted')), [todayEarly])
     assert.deepEqual(idsOf(await inbox('?group=rejected')), [todayLate])
 })
+
+test('plano 059 (AC-06): the request card brings the travel fee and total stored in the booking', async () => {
+    await pool.query(
+        `UPDATE providers SET travel_fee_mode = 'fixed', travel_fee_fixed = 15, travel_fee_per_km = NULL WHERE id = $1`,
+        [ids.provider],
+    )
+    try {
+        const fixedId = await createdId(iso('09:00'))
+        const fixed = (await inbox('?group=pending')).requests.find(item => item.id === fixedId)
+        assert.equal(fixed.travel_fee_mode, 'fixed')
+        assert.equal(fixed.travel_fee_amount, 15)
+        assert.equal(fixed.travel_fee_per_km, null)
+        assert.equal(fixed.travel_round_trip_km, null)
+        assert.equal(fixed.total_price, 65)
+        const stored = (await pool.query('SELECT travel_fee_amount, service_price FROM bookings WHERE id = $1', [fixedId])).rows[0]
+        assert.equal(Number(stored.travel_fee_amount), fixed.travel_fee_amount)
+        assert.equal(Number(stored.service_price) + Number(stored.travel_fee_amount), fixed.total_price)
+
+        // Mudar a taxa do perfil não altera o pedido já feito.
+        await pool.query(
+            `UPDATE providers SET travel_fee_mode = 'per_km', travel_fee_fixed = NULL, travel_fee_per_km = 3 WHERE id = $1`,
+            [ids.provider],
+        )
+        const unchanged = (await inbox('?group=pending')).requests.find(item => item.id === fixedId)
+        assert.equal(unchanged.travel_fee_amount, 15)
+        assert.equal(unchanged.total_price, 65)
+
+        // Por km sem coordenadas: a combinar.
+        const perKmId = await createdId(iso('14:00'))
+        const perKm = (await inbox('?group=pending')).requests.find(item => item.id === perKmId)
+        assert.equal(perKm.travel_fee_mode, 'per_km')
+        assert.equal(perKm.travel_fee_amount, null)
+        assert.equal(perKm.travel_fee_per_km, 3)
+        assert.equal(perKm.total_price, null)
+
+        // Pedido anterior ao 059, sem taxa gravada: total = serviço.
+        await pool.query('UPDATE bookings SET travel_fee_mode = NULL, travel_fee_amount = NULL WHERE id = $1', [fixedId])
+        const legacy = (await inbox('?group=pending')).requests.find(item => item.id === fixedId)
+        assert.equal(legacy.travel_fee_mode, null)
+        assert.equal(legacy.total_price, 50)
+    } finally {
+        await pool.query(
+            'UPDATE providers SET travel_fee_mode = NULL, travel_fee_fixed = NULL, travel_fee_per_km = NULL WHERE id = $1',
+            [ids.provider],
+        )
+    }
+})
