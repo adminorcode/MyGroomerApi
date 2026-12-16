@@ -53,9 +53,56 @@ const server = app.listen(0, '127.0.0.1', async () => {
     const base = 'http://127.0.0.1:' + server.address().port
     await fetch(base + '/health')
     await fetch(base + '/api/v1/auth/google/callback?code=abc&state=xyz', { headers: { 'user-agent': 'obs-test', 'cf-connecting-ip': '203.0.113.7' } })
-    setTimeout(() => server.close(() => process.exit(0)), 100)
+    // Sem process.exit: no Windows ele derruba o libuv com sockets do fetch ainda fechando.
+    setTimeout(() => { server.closeAllConnections(); server.close() }, 100)
 })
 `
+
+// Rotas com índice, parâmetro e erro: o `route` sai completo mesmo quando a resposta
+// passa pelo tratador de erros (lá o Express já restaurou `req.baseUrl`).
+const routesScript = `
+const express = require(${JSON.stringify(require.resolve('express'))})
+const { morganMiddleware } = require(${JSON.stringify(morganPath)})
+const app = express()
+app.use(morganMiddleware)
+const auth = express.Router()
+auth.post('/login', async () => { throw new Error('invalid') })
+const services = express.Router()
+services.get('/', (_req, res) => res.json([]))
+const bookings = express.Router()
+bookings.get('/:id', (_req, res) => res.status(404).json({}))
+const v1 = express.Router()
+v1.use('/auth', auth)
+v1.use('/services', services)
+v1.use('/bookings', bookings)
+app.use('/api/v1', v1)
+app.use((_err, _req, res, _next) => res.status(401).json({}))
+const server = app.listen(0, '127.0.0.1', async () => {
+    const base = 'http://127.0.0.1:' + server.address().port
+    await fetch(base + '/api/v1/auth/login', { method: 'POST' })
+    await fetch(base + '/api/v1/services')
+    await fetch(base + '/api/v1/services/')
+    await fetch(base + '/api/v1/bookings/123')
+    await fetch(base + '/nope')
+    // Sem process.exit: no Windows ele derruba o libuv com sockets do fetch ainda fechando.
+    setTimeout(() => { server.closeAllConnections(); server.close() }, 100)
+})
+`
+
+test('access log route is the full pattern, also on errors and index routes', () => {
+    const { lines } = runChild(routesScript)
+    const access = lines.filter(line => line.message === 'http_request')
+    assert.deepEqual(
+        access.map(entry => [entry.path, entry.status, entry.route]),
+        [
+            ['/api/v1/auth/login', 401, '/api/v1/auth/login'],
+            ['/api/v1/services', 200, '/api/v1/services'],
+            ['/api/v1/services/', 200, '/api/v1/services'],
+            ['/api/v1/bookings/123', 404, '/api/v1/bookings/:id'],
+            ['/nope', 404, undefined],
+        ],
+    )
+})
 
 test('production logger writes JSON to stdout with service and env, without logs/', () => {
     const { lines, logsDirCreated } = runChild(`

@@ -19,9 +19,20 @@ type AccessLog = {
 
 const pathOf = (req: Request) => (req.originalUrl || req.url || '').split('?')[0]
 
+const segmentsOf = (value: string) => value.split('/').filter(Boolean)
+
+// O log sai no `finish`, quando o Express já pode ter restaurado `req.baseUrl` (no caminho
+// de erro ele volta a ''). Por isso o prefixo vem do próprio path: o padrão da rota casou
+// com os últimos segmentos dele, então o que sobra antes é o prefixo dos routers.
 const routeOf = (req: Request) => {
     const routePath = req.route?.path
-    return typeof routePath === 'string' ? `${req.baseUrl || ''}${routePath}` : undefined
+    if (typeof routePath !== 'string') return undefined
+    const routeSegments = segmentsOf(routePath)
+    // Padrões com curinga ou trecho opcional não têm número fixo de segmentos.
+    if (/[*{(]/.test(routePath)) return `/${[...segmentsOf(req.baseUrl || ''), ...routeSegments].join('/')}`
+    const pathSegments = segmentsOf(pathOf(req))
+    const prefix = pathSegments.slice(0, Math.max(0, pathSegments.length - routeSegments.length))
+    return `/${[...prefix, ...routeSegments].join('/')}`
 }
 
 const toNumber = (value: string | undefined) => {
