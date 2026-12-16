@@ -10,7 +10,7 @@ import { ADMIN_AUDIT_ACTIONS, ADMIN_AUDIT_TARGETS } from '../admin-audit/admin-a
 import { AdminAuditItem, listAdminAuditLog, recordAdminAction } from '../admin-audit/admin-audit.service'
 import { providerServices } from '../provider/provider.table'
 import { AccountNoticeKind, sendAccountStatusEmail } from './admin-users.emails'
-import { AdminUsersListQuery } from './admin-users.schemas'
+import { AdminUsersListQuery, UpdateAdminUserInput } from './admin-users.schemas'
 
 export type AdminUserRole = 'customer' | 'provider'
 export type VerificationStatus = 'not_submitted' | 'pending' | 'approved' | 'changes_requested'
@@ -479,4 +479,125 @@ export const reactivateUser = async (
 ): Promise<AccountStatusChange & { notice_status: NoticeStatus }> => {
     const change = await withTransaction(client => applyUserReactivation(client, adminId, userId, reason, options))
     return { ...change, notice_status: await finishAccountStatusChange(change) }
+}
+
+type EditableUser = {
+    id: string
+    name: string
+    email: string
+    phone_number: string | null
+    address: string | null
+    role: string
+}
+
+const EDITABLE_FIELDS = ['name', 'email', 'phone_number', 'address', 'role'] as const
+type EditableField = typeof EDITABLE_FIELDS[number]
+
+/** Pedidos em aberto da conta, como tutor ou como profissional (bloqueiam a troca de papel). */
+const countOpenBookings = async (client: PoolClient, userId: string): Promise<number> => {
+    const result = await execute<{ total: number }>(client, sql`
+        SELECT count(*)::int AS total
+        FROM bookings b
+        LEFT JOIN ${providerServices} ps ON ps.id = b.provider_service_id
+        LEFT JOIN providers pr ON pr.id = ps.provider_id
+        WHERE (b.customer_id = ${userId} OR pr.user_id = ${userId})
+          AND b.booking_status::text IN (${sql.join(OPEN_BOOKING_STATUSES.map(status => sql`${status}`), sql`, `)})
+    `)
+    return result.rows[0]?.total ?? 0
+}
+
+export type AdminUserUpdate = { changed: EditableField[], providerId: string | null }
+
+/**
+ * Edita a conta dentro de uma transação (075) e grava o antes/depois no rastro do 069.
+ * - E-mail único sem diferenciar maiúsculas (409).
+ * - Tutor precisa de telefone, como no cadastro (422).
+ * - Troca de papel só sem atendimentos em aberto (409). Profissional que vira tutor perde o
+ *   selo de verificado, para não continuar na busca; tutor que vira profissional ganha o
+ *   registro de profissional vazio e passa pela validação da equipe como qualquer cadastro.
+ * A sessão aberta da conta com papel trocado é cortada pelo `authenticate` na requisição seguinte.
+ */
+export const applyUserUpdate = async (
+    client: PoolClient,
+    adminId: string,
+    userId: string,
+    input: UpdateAdminUserInput,
+): Promise<AdminUserUpdate> => {
+    const motive = input.reason.trim()
+    const found = await execute<EditableUser>(client, sql`
+        SELECT id, name, email, phone_number, address, role FROM ${users} WHERE id = ${userId} FOR UPDATE
+    `)
+    const user = found.rows[0]
+    if (!user) throw new AppError('Conta não encontrada.', 404)
+    if (user.role === 'admin') throw new AppError('Contas de admin não podem ser editadas por aqui.', 422)
+
+    const next: EditableUser = { ...user }
+    for (const field of EDITABLE_FIELDS) {
+        const value = input[field]
+        if (value !== undefined) (next as Record<EditableField, string | null>)[field] = value
+    }
+    const changed = EDITABLE_FIELDS.filter(field => next[field] !== user[field])
+    let providerId = await providerIdOf(client, userId)
+    if (changed.length === 0) return { changed, providerId }
+
+    if (changed.includes('email')) {
+        const taken = await execute<{ id: string }>(client, sql`
+            SELECT id FROM ${users} WHERE lower(email) = lower(${next.email}) AND id <> ${userId} LIMIT 1
+        `)
+        if (taken.rows[0]) throw new AppError('Este e-mail já está em uso por outra conta.', 409)
+    }
+    if (next.role === 'customer' && !next.phone_number) {
+        throw new AppError('Tutor precisa de um telefone de contato.', 422)
+    }
+
+    const extra: Record<string, unknown> = {}
+    if (changed.includes('role')) {
+        if (adminId === userId) throw new AppError('Você não pode trocar o próprio papel.', 422)
+        const open = await countOpenBookings(client, userId)
+        if (open > 0) {
+            throw new AppError(`Esta conta tem ${open} atendimento(s) em aberto. Conclua ou cancele antes de trocar o papel.`, 409)
+        }
+        if (next.role === 'customer' && providerId) {
+            await execute(client, sql`UPDATE providers SET is_verified = false, updated_at = now() WHERE id = ${providerId}`)
+            extra.provider_unverified = true
+        }
+        if (next.role === 'provider' && !providerId) {
+            const created = await execute<{ id: string }>(client, sql`INSERT INTO providers (user_id) VALUES (${userId}) RETURNING id`)
+            providerId = created.rows[0]!.id
+            extra.provider_created = true
+        }
+    }
+
+    try {
+        await execute(client, sql`
+            UPDATE ${users}
+            SET name = ${next.name}, email = ${next.email}, phone_number = ${next.phone_number},
+                address = ${next.address}, role = ${next.role}, updated_at = now()
+            WHERE id = ${userId}
+        `)
+    } catch (error) {
+        if ((error as { code?: string }).code === '23505') throw new AppError('Este e-mail já está em uso por outra conta.', 409)
+        throw error
+    }
+
+    await recordAdminAction(client, {
+        actorId: adminId,
+        action: ADMIN_AUDIT_ACTIONS.USER_UPDATE,
+        targetType: ADMIN_AUDIT_TARGETS.USER,
+        targetId: userId,
+        reason: motive,
+        changes: {
+            ...Object.fromEntries(changed.map(field => [field, { from: user[field], to: next[field] }])),
+            ...extra,
+            source: 'admin_users',
+        },
+    })
+    return { changed, providerId }
+}
+
+/** Transação da edição; depois do commit, limpa os caches de busca se o profissional mudou. */
+export const updateUser = async (adminId: string, userId: string, input: UpdateAdminUserInput): Promise<AdminUserUpdate> => {
+    const update = await withTransaction(client => applyUserUpdate(client, adminId, userId, input))
+    if (update.providerId && update.changed.length > 0) await clearProviderSearchCache(update.providerId)
+    return update
 }

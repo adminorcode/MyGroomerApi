@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { requireCustomerPhone } from '../auth/auth.schemas'
 
 export const ADMIN_USERS_PAGE_SIZE_DEFAULT = 20
 export const ADMIN_USERS_PAGE_SIZE_MAX = 50
@@ -32,4 +33,34 @@ export const accountReasonSchema = z.object({
         .max(ACCOUNT_REASON_MAX, `O motivo deve ter no máximo ${ACCOUNT_REASON_MAX} caracteres.`),
 }).strict()
 
+export const ADMIN_USER_NAME_MAX = 160
+export const ADMIN_USER_ADDRESS_MAX = 200
+
+/**
+ * Edição da conta pelo admin (075). Só os campos enviados mudam; pelo menos um é obrigatório.
+ * Telefone no formato do cadastro (E.164, regra BR); `null` apaga (só vale para profissional,
+ * conferido no serviço). Endereço vazio vira `null`. Motivo obrigatório, como na suspensão (D05).
+ */
+export const updateAdminUserSchema = z.object({
+    name: z.string({ error: 'Informe o nome.' }).trim().min(1, 'Informe o nome.')
+        .max(ADMIN_USER_NAME_MAX, `O nome vai até ${ADMIN_USER_NAME_MAX} caracteres.`).optional(),
+    email: z.string({ error: 'Informe um e-mail válido.' }).trim()
+        .pipe(z.email({ error: 'Informe um e-mail válido.' }).max(254, 'Informe um e-mail válido.')).optional(),
+    phone_number: z.string({ error: 'Informe um telefone válido.' }).trim().nullable().optional()
+        .superRefine((phone, ctx) => {
+            if (phone) requireCustomerPhone(phone, ctx)
+        })
+        .transform(phone => (phone === '' ? null : phone)),
+    address: z.string({ error: 'Endereço inválido.' }).trim()
+        .max(ADMIN_USER_ADDRESS_MAX, `O endereço vai até ${ADMIN_USER_ADDRESS_MAX} caracteres.`)
+        .nullable().optional()
+        .transform(address => (address === '' ? null : address)),
+    role: z.enum(['customer', 'provider'], { error: 'Papel inválido.' }).optional(),
+    reason: accountReasonSchema.shape.reason,
+}).strict().refine(
+    data => ['name', 'email', 'phone_number', 'address', 'role'].some(key => data[key as keyof typeof data] !== undefined),
+    { message: 'Informe ao menos um campo para alterar.' },
+)
+
+export type UpdateAdminUserInput = z.infer<typeof updateAdminUserSchema>
 export type AdminUsersListQuery = z.infer<typeof adminUsersListQuerySchema>

@@ -65,7 +65,8 @@ export const getProviderServiceById = async (req: Request, res: Response) => {
         throw new AppError('Serviço do groomer não encontrado', 404)
     }
 
-    if (providerService.is_active === false) {
+    // 076: oferta inativa ou de profissional sem aprovação da equipe só aparece para o dono.
+    if (providerService.is_active === false || providerService.is_verified !== true) {
         const owner = req.user ? await findProviderByUserId(req.user.id) : null
         if (!owner || owner.id !== providerService.provider_id) {
             throw new AppError('Serviço do groomer não encontrado', 404)
