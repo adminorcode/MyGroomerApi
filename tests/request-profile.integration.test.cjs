@@ -105,7 +105,7 @@ before(async () => {
     await pool.query(
         `INSERT INTO pets(id, owner_id, name, species, breed, size, age_years) VALUES
          ($1,$2,'Luna','dog','SRD','small',3),
-         ($3,$2,'Thor','dog','Poodle','medium',5,NULL)`,
+         ($3,$2,'Thor','dog','Poodle','medium',5)`,
         [ids.pet, ids.tutor, ids.barePet],
     )
     const location = 'Rua das Flores, 123'
