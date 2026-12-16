@@ -26,6 +26,8 @@ export const ADMIN_AUDIT_ACTIONS = {
     // 065 — usuários e suspensão.
     USER_SUSPEND: 'user.account.suspend',
     USER_REACTIVATE: 'user.account.reactivate',
+    // 075 — edição dos dados da conta (nome, e-mail, telefone, endereço, papel).
+    USER_UPDATE: 'user.account.update',
     // 067 — denúncias: decisões da equipe sobre uma denúncia.
     REPORT_ARCHIVE: 'report.abuse.archive',
     REPORT_CONCLUDE: 'report.abuse.conclude',

@@ -6,7 +6,8 @@ import { applySignupRegistration } from '../provider/registration.service'
 const e164Phone = /^\+[1-9]\d{6,14}$/
 const brPhone = /^\+55[1-9]{2}(?:[2-5]\d{7}|9\d{8})$/
 
-const requireCustomerPhone = (phone: string | undefined, ctx: z.RefinementCtx) => {
+/** Regra de telefone do cadastro, reaproveitada pela edição de conta no admin (075). */
+export const requireCustomerPhone = (phone: string | undefined, ctx: z.RefinementCtx) => {
     if (!phone || !e164Phone.test(phone)) {
         ctx.addIssue({ code: 'custom', path: ['phone_number'], message: 'Informe um telefone válido' })
         return
