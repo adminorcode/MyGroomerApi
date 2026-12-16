@@ -4,13 +4,16 @@ const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const { Pool } = require('pg')
 const bcrypt = require('bcrypt')
+const { createIsolatedProvider } = require('./helpers/isolated-provider.cjs')
 
+// Profissional, catálogo, tipo profissional e tutor próprios (helper isolated-provider): o
+// groomer@email.com e o catálogo de demonstração do mygroomer_dev mudam pelo uso do app.
 const base = 'http://127.0.0.1:3000/api/v1'
-const id = n => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const demoProviderId = id(3)
 const pool = new Pool({ connectionString: process.env.DATABASE_URL })
 const password = 'admin'
 const createdTypeIds = []
+const customName = 'Hidratação teste'
+let fixture
 let tutor
 let groomer
 let admin
@@ -52,8 +55,8 @@ const payloadOf = offer => ({
 const restoreMenu = async () => {
     if (!originalOffers.length || !groomer) return
     await pool.query(
-        `DELETE FROM provider_services WHERE provider_id = $1 AND custom_name = 'Hidratação teste'`,
-        [demoProviderId],
+        'DELETE FROM provider_services WHERE provider_id = $1 AND custom_name = $2',
+        [fixture.providerId, customName],
     )
     await request('/providers/menu', 'PUT', { offers: originalOffers.map(payloadOf) }, groomer)
 }
@@ -62,8 +65,9 @@ before(async () => {
     assert.equal(process.env.LOCAL_TEST_MODE, 'true', 'Test requires the explicitly configured local environment')
     const url = new URL(process.env.DATABASE_URL)
     assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && url.pathname === '/mygroomer_dev', 'Refusing nonlocal database')
-    tutor = await login('tutor@email.com')
-    groomer = await login('groomer@email.com')
+    fixture = await createIsolatedProvider(pool, { label: 'Cardapio' })
+    tutor = await login(fixture.customerEmail)
+    groomer = await login(fixture.email)
     adminUserId = crypto.randomUUID()
     const email = `admin-menu-${adminUserId}@mygroomer.test`
     await pool.query(
@@ -78,26 +82,32 @@ before(async () => {
 })
 
 after(async () => {
-    await restoreMenu()
-    if (createdTypeIds.length) {
-        await pool.query('UPDATE provider_services SET professional_type_id = NULL WHERE professional_type_id = ANY($1::uuid[])', [createdTypeIds])
-        await pool.query('DELETE FROM provider_professional_types WHERE professional_type_id = ANY($1::uuid[])', [createdTypeIds])
-        await pool.query('DELETE FROM professional_types WHERE id = ANY($1::uuid[])', [createdTypeIds])
+    try {
+        if (fixture) await pool.query('DELETE FROM pets WHERE owner_id = $1', [fixture.customerId])
+        if (createdTypeIds.length) {
+            await pool.query('UPDATE provider_services SET professional_type_id = NULL WHERE professional_type_id = ANY($1::uuid[])', [createdTypeIds])
+            await pool.query('DELETE FROM provider_professional_types WHERE professional_type_id = ANY($1::uuid[])', [createdTypeIds])
+            await pool.query('DELETE FROM professional_types WHERE id = ANY($1::uuid[])', [createdTypeIds])
+        }
+        if (fixture) await fixture.cleanup()
+        if (adminUserId) await pool.query('DELETE FROM users WHERE id = $1', [adminUserId])
+    } finally {
+        await pool.end()
     }
-    if (adminUserId) await pool.query('DELETE FROM users WHERE id = $1', [adminUserId])
-    await pool.end()
 })
 
 test('provider menu keeps size, type and active state visible only when published', async () => {
     const menu = await request('/providers/menu', 'GET', undefined, groomer)
     assert.equal(menu.status, 200)
-    const banho = menu.body.data.offers.find(offer => offer.name === 'Banho')
-    const groomerType = menu.body.data.types.find(type => type.name === 'Groomer')
+    const banho = menu.body.data.offers.find(offer => offer.id === fixture.offers.banho)
+    const groomerType = menu.body.data.types.find(type => type.id === fixture.typeId)
     assert.ok(banho)
     assert.ok(groomerType)
+    assert.equal(banho.name, fixture.services.banho.name)
+    assert.equal(groomerType.name, fixture.typeName)
     assert.equal(banho.is_active, true)
-    assert.equal(banho.professional_type_id, groomerType.id)
-    assert.equal(banho.professional_type_name, 'Groomer')
+    assert.equal(banho.professional_type_id, fixture.typeId)
+    assert.equal(banho.professional_type_name, fixture.typeName)
     assert.equal(Number(banho.prices.small), 80)
     assert.equal(Number(banho.prices.medium), 80)
     assert.equal(Number(banho.prices.large), 80)
@@ -119,7 +129,8 @@ test('provider menu keeps size, type and active state visible only when publishe
     assert.equal(withoutType.status, 400)
     assert.match(withoutType.body.message, /tipo/)
 
-    const outsider = await request('/professional-types', 'POST', { name: 'Tipo fora 011' }, admin)
+    const outsiderName = `Tipo fora ${fixture.tag}`
+    const outsider = await request('/professional-types', 'POST', { name: outsiderName }, admin)
     assert.equal(outsider.status, 201)
     createdTypeIds.push(outsider.body.data.id)
     const refusedType = await request('/providers/menu', 'PUT', {
@@ -128,12 +139,13 @@ test('provider menu keeps size, type and active state visible only when publishe
     assert.equal(refusedType.status, 400)
     assert.match(refusedType.body.message, /não escolheu/)
 
-    const inactiveType = await request('/professional-types', 'POST', { name: 'Tipo inativo 011' }, admin)
+    const inactiveName = `Tipo inativo ${fixture.tag}`
+    const inactiveType = await request('/professional-types', 'POST', { name: inactiveName }, admin)
     assert.equal(inactiveType.status, 201)
     createdTypeIds.push(inactiveType.body.data.id)
     await pool.query(
         `INSERT INTO provider_professional_types(provider_id, professional_type_id) VALUES ($1, $2)`,
-        [demoProviderId, inactiveType.body.data.id],
+        [fixture.providerId, inactiveType.body.data.id],
     )
     const deactivated = await request(`/professional-types/${inactiveType.body.data.id}`, 'PATCH', { is_active: false }, admin)
     assert.equal(deactivated.status, 200)
@@ -143,11 +155,11 @@ test('provider menu keeps size, type and active state visible only when publishe
     assert.equal(refusedInactive.status, 400)
     assert.match(refusedInactive.body.message, /inativo/)
 
-    const category = menu.body.data.categories[0]
+    const category = menu.body.data.categories.find(item => item.id === fixture.categoryId)
     assert.ok(category)
     const custom = {
         service_id: null,
-        custom_name: 'Hidratação teste',
+        custom_name: customName,
         category_id: category.id,
         professional_type_id: groomerType.id,
         description: 'Hidratação da pelagem',
@@ -159,24 +171,24 @@ test('provider menu keeps size, type and active state visible only when publishe
         offers: [...menu.body.data.offers.map(payloadOf), custom],
     }, groomer)
     assert.equal(saved.status, 200)
-    const created = saved.body.data.offers.find(offer => offer.name === 'Hidratação teste')
+    const created = saved.body.data.offers.find(offer => offer.name === customName)
     assert.ok(created)
-    assert.equal(created.professional_type_name, 'Groomer')
+    assert.equal(created.professional_type_name, fixture.typeName)
     assert.equal(Number(created.prices.large), 120)
     assert.equal(Number(created.durations_minutes.medium), 45)
-    assert.equal(saved.body.data.types.some(type => type.name === 'Tipo fora 011'), false)
-    assert.equal(saved.body.data.types.some(type => type.name === 'Tipo inativo 011'), false)
+    assert.equal(saved.body.data.types.some(type => type.name === outsiderName), false)
+    assert.equal(saved.body.data.types.some(type => type.name === inactiveName), false)
 
     const hidden = await request('/providers/menu', 'PUT', {
         offers: [{ ...payloadOf(banho), is_active: false }],
     }, groomer)
     assert.equal(hidden.status, 200)
-    const coverage = await request(`/providers/coverage?address=${encodeURIComponent('Avenida Paulista, São Paulo')}&service_id=${banho.service_id}`, 'GET', undefined, tutor)
+    const coverage = await request(`/providers/coverage?address=${encodeURIComponent(fixture.base.address)}&service_id=${banho.service_id}`, 'GET', undefined, tutor)
     assert.equal(coverage.status, 200)
-    assert.equal(coverage.body.data.providers.some(item => item.name === 'Groomer de Teste'), false)
+    assert.equal(coverage.body.data.providers.some(item => item.name === fixture.name), false)
     const listed = await request(`/providers/service/${banho.service_id}/providers`, 'GET', undefined, tutor)
     assert.equal(listed.status, 200)
-    assert.equal(listed.body.data.some(item => item.name === 'Groomer de Teste'), false)
+    assert.equal(listed.body.data.some(item => item.name === fixture.name), false)
     assert.equal((await request(`/providers/${banho.id}`, 'GET', undefined, tutor)).status, 404)
     assert.equal((await request(`/providers/${banho.id}`, 'GET', undefined, groomer)).status, 200)
     const pet = await request('/pets', 'POST', {
@@ -193,13 +205,13 @@ test('provider menu keeps size, type and active state visible only when publishe
         pet_id: pet.body.data.id,
         provider_service_id: banho.id,
         scheduled_at: new Date(Date.now() + 86400000).toISOString(),
-        customer_location: 'Avenida Paulista, São Paulo',
+        customer_location: fixture.base.address,
     }, tutor)
     assert.equal(refusedBooking.status, 404)
     await pool.query('DELETE FROM pets WHERE id = $1', [pet.body.data.id])
 
     await restoreMenu()
-    const restored = await request(`/providers/coverage?address=${encodeURIComponent('Avenida Paulista, São Paulo')}&service_id=${banho.service_id}`, 'GET', undefined, tutor)
+    const restored = await request(`/providers/coverage?address=${encodeURIComponent(fixture.base.address)}&service_id=${banho.service_id}`, 'GET', undefined, tutor)
     assert.equal(restored.status, 200)
-    assert.equal(restored.body.data.providers.some(item => item.name === 'Groomer de Teste'), true)
+    assert.equal(restored.body.data.providers.some(item => item.name === fixture.name), true)
 })

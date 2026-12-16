@@ -6,16 +6,22 @@ const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
 const { Pool } = require('pg')
 const bcrypt = require('bcrypt')
+const { createIsolatedProvider } = require('./helpers/isolated-provider.cjs')
 
 const execFileAsync = promisify(execFile)
+// As operações de admin (ativar, desativar, renomear, excluir protegido) recaem só sobre a categoria
+// e os serviços criados aqui ou pelo helper isolated-provider. O catálogo de demonstração
+// (id(4)..id(7)) e o groomer@email.com são dados do usuário no mygroomer_dev e não são tocados.
 const base = 'http://127.0.0.1:3000/api/v1'
 const id = n => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const seedCategoryId = id(4)
-const seedServiceId = id(5)
+const demoCategoryId = id(4)
 const pool = new Pool({ connectionString: process.env.DATABASE_URL })
 const password = 'admin'
 const createdCategoryIds = []
 const createdServiceIds = []
+let fixture
+let fixtureCategoryId
+let fixtureServiceId
 let tutor
 let groomer
 let admin
@@ -41,16 +47,16 @@ const login = async email => {
     return result.body.token
 }
 
-const runSeed = async () => {
-    await execFileAsync(process.execPath, ['node_modules/ts-node/dist/bin.js', 'src/scripts/seed-local.ts'], {
+// O seed real tocaria dados do usuário (por exemplo, devolve o tipo Groomer a uma oferta sem tipo).
+// O helper roda o seed duas vezes numa transação desfeita no fim e devolve os retratos lidos nela.
+const runSeedDryRun = async categoryIds => {
+    const { stdout } = await execFileAsync(process.execPath, ['tests/helpers/seed-dry-run.cjs', ...categoryIds], {
         cwd: process.cwd(),
         env: process.env,
     })
-}
-
-const adminCount = async () => {
-    const result = await pool.query(`SELECT count(*)::int AS total FROM users WHERE role = 'admin'`)
-    return result.rows[0].total
+    const line = stdout.split(/\r?\n/).find(item => item.startsWith('SEED_DRY_RUN '))
+    assert.ok(line, stdout)
+    return JSON.parse(line.slice('SEED_DRY_RUN '.length))
 }
 
 const payloadOf = offer => ({
@@ -69,8 +75,11 @@ before(async () => {
     assert.equal(process.env.LOCAL_TEST_MODE, 'true', 'Test requires the explicitly configured local environment')
     const url = new URL(process.env.DATABASE_URL)
     assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && url.pathname === '/mygroomer_dev', 'Refusing nonlocal database')
-    tutor = await login('tutor@email.com')
-    groomer = await login('groomer@email.com')
+    fixture = await createIsolatedProvider(pool, { label: 'Catalogo' })
+    fixtureCategoryId = fixture.categoryId
+    fixtureServiceId = fixture.services.banho.id
+    tutor = await login(fixture.customerEmail)
+    groomer = await login(fixture.email)
     adminUserId = crypto.randomUUID()
     const email = `admin-catalog-${adminUserId}@mygroomer.test`
     await pool.query(
@@ -82,18 +91,20 @@ before(async () => {
 })
 
 after(async () => {
-    if (createdServiceIds.length) {
-        await pool.query('DELETE FROM provider_services WHERE service_id = ANY($1::uuid[])', [createdServiceIds])
-        await pool.query('DELETE FROM services WHERE id = ANY($1::uuid[])', [createdServiceIds])
+    try {
+        if (createdServiceIds.length) {
+            await pool.query('DELETE FROM provider_services WHERE service_id = ANY($1::uuid[])', [createdServiceIds])
+            await pool.query('DELETE FROM services WHERE id = ANY($1::uuid[])', [createdServiceIds])
+        }
+        if (createdCategoryIds.length) {
+            await pool.query('DELETE FROM services WHERE category_id = ANY($1::uuid[])', [createdCategoryIds])
+            await pool.query('DELETE FROM categories WHERE id = ANY($1::uuid[])', [createdCategoryIds])
+        }
+        if (fixture) await fixture.cleanup()
+        if (adminUserId) await pool.query('DELETE FROM users WHERE id = $1', [adminUserId])
+    } finally {
+        await pool.end()
     }
-    if (createdCategoryIds.length) {
-        await pool.query('DELETE FROM services WHERE category_id = ANY($1::uuid[])', [createdCategoryIds])
-        await pool.query('DELETE FROM categories WHERE id = ANY($1::uuid[])', [createdCategoryIds])
-    }
-    await pool.query('UPDATE categories SET is_active = true, name = $2, updated_at = NOW() WHERE id = $1', [seedCategoryId, 'Banho e Tosa'])
-    await pool.query('UPDATE services SET is_active = true, updated_at = NOW() WHERE id = ANY($1::uuid[])', [[id(5), id(6), id(7)]])
-    if (adminUserId) await pool.query('DELETE FROM users WHERE id = $1', [adminUserId])
-    await pool.end()
 })
 
 test('admin catalog enforces writes, active listing, delete protection and idempotent seed', async () => {
@@ -103,7 +114,7 @@ test('admin catalog enforces writes, active listing, delete protection and idemp
 
     assert.equal((await request('/categories', 'POST', { name: categoryName })).status, 401)
     assert.equal((await request('/categories', 'POST', { name: categoryName }, tutor)).status, 403)
-    assert.equal((await request('/services', 'POST', { name: serviceName, category_id: seedCategoryId }, groomer)).status, 403)
+    assert.equal((await request('/services', 'POST', { name: serviceName, category_id: fixtureCategoryId }, groomer)).status, 403)
     assert.equal((await request('/categories', 'POST', { name: '   ' }, admin)).status, 400)
 
     const createdCategory = await request('/categories', 'POST', { name: categoryName, description: 'Temporaria' }, admin)
@@ -172,18 +183,19 @@ test('admin catalog enforces writes, active listing, delete protection and idemp
     assert.equal(hiddenSuggestionCategory.body.data.categories.some(item => item.id === categoryId), false)
     await request(`/categories/${categoryId}`, 'PATCH', { is_active: true }, admin)
 
-    await request(`/services/${seedServiceId}`, 'PATCH', { is_active: false }, admin)
+    const deactivatedOffered = await request(`/services/${fixtureServiceId}`, 'PATCH', { is_active: false }, admin)
+    assert.equal(deactivatedOffered.status, 200)
     const menuKeepsOffer = await request('/providers/menu', 'GET', undefined, groomer)
-    assert.equal(menuKeepsOffer.body.data.offers.some(item => item.service_id === seedServiceId), true)
-    assert.equal(menuKeepsOffer.body.data.suggestions.some(item => item.service_id === seedServiceId), false)
+    assert.equal(menuKeepsOffer.body.data.offers.some(item => item.service_id === fixtureServiceId), true)
+    assert.equal(menuKeepsOffer.body.data.suggestions.some(item => item.service_id === fixtureServiceId), false)
     const savedMenu = await request('/providers/menu', 'PUT', { offers }, groomer)
     assert.equal(savedMenu.status, 200)
-    const listedAfter = await request(`/providers/service/${seedServiceId}/providers`, 'GET', undefined, tutor)
+    const listedAfter = await request(`/providers/service/${fixtureServiceId}/providers`, 'GET', undefined, tutor)
     assert.equal(listedAfter.status, 200)
-    assert.equal(listedAfter.body.data.some(item => item.service_id === seedServiceId && item.name === 'Groomer de Teste'), true)
-    await request(`/services/${seedServiceId}`, 'PATCH', { is_active: true }, admin)
+    assert.equal(listedAfter.body.data.some(item => item.service_id === fixtureServiceId && item.name === fixture.name), true)
+    assert.equal((await request(`/services/${fixtureServiceId}`, 'PATCH', { is_active: true }, admin)).status, 200)
 
-    const blockedService = await request(`/services/${seedServiceId}`, 'DELETE', undefined, admin)
+    const blockedService = await request(`/services/${fixtureServiceId}`, 'DELETE', undefined, admin)
     assert.equal(blockedService.status, 409)
     assert.equal((await request(`/services/${crypto.randomUUID()}`, 'DELETE', undefined, admin)).status, 404)
     assert.equal((await request(`/categories/${crypto.randomUUID()}`, 'DELETE', undefined, admin)).status, 404)
@@ -195,17 +207,17 @@ test('admin catalog enforces writes, active listing, delete protection and idemp
     assert.equal(removedCategory.status, 200)
     createdCategoryIds.pop()
 
-    const adminsBefore = await adminCount()
-    await request(`/categories/${seedCategoryId}`, 'PATCH', { is_active: true }, admin)
-    await runSeed()
-    const stillActive = await request(`/categories/${seedCategoryId}`, 'GET', undefined, admin)
-    assert.equal(stillActive.body.data.is_active, true)
-    assert.equal(stillActive.body.data.name, 'Banho e Tosa')
-    await request(`/categories/${seedCategoryId}`, 'PATCH', { name: 'Banho e Tosa alterada', is_active: false }, admin)
-    await runSeed()
-    const preserved = await request(`/categories/${seedCategoryId}`, 'GET', undefined, admin)
-    assert.equal(preserved.body.data.name, 'Banho e Tosa alterada')
-    assert.equal(preserved.body.data.is_active, false)
-    assert.equal(await adminCount(), adminsBefore)
-    await request(`/categories/${seedCategoryId}`, 'PATCH', { name: 'Banho e Tosa', is_active: true }, admin)
+    // Seed idempotente: a 2ª execução não cria nada além da 1ª, não duplica nomes e preserva a
+    // categoria de demonstração como o usuário a deixou (nome e estado) e a categoria do teste.
+    const demoBefore = (await pool.query('SELECT id, name, description, is_active FROM categories WHERE id = $1', [demoCategoryId])).rows
+    const seeded = await runSeedDryRun([demoCategoryId, fixtureCategoryId])
+    assert.deepEqual(seeded.second.counts, seeded.first.counts)
+    assert.equal(seeded.first.counts.admins, seeded.before.counts.admins)
+    assert.deepEqual(seeded.first.duplicatedNames, [])
+    assert.deepEqual(seeded.second.duplicatedNames, [])
+    assert.deepEqual(seeded.first.categories, seeded.before.categories)
+    assert.deepEqual(seeded.second.categories, seeded.before.categories)
+    assert.equal(seeded.before.categories.length, demoBefore.length + 1)
+    const demoAfter = (await pool.query('SELECT id, name, description, is_active FROM categories WHERE id = $1', [demoCategoryId])).rows
+    assert.deepEqual(demoAfter, demoBefore)
 })

@@ -4,7 +4,7 @@ import { col, execute, sql } from '../../shared/db/drizzle'
 import { Conversation, CreateConversationInput, CreateMessageInput, Message, UpdateMessageInput } from './conversation.types'
 import { conversations, messages } from './conversation.table'
 import { QueryType } from '../../types/pagination.types'
-import { findBookingById, isBookingProvider } from '../booking/booking.repo'
+import { findBookingById, isBookingProvider } from '../booking/booking.service'
 import { findProviderByUserId } from '../provider/provider.service'
 import { AppError } from '../../shared/errors'
 
