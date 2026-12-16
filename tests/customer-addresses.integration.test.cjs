@@ -3,9 +3,9 @@ const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const { Pool } = require('pg')
+const { createIsolatedProvider } = require('./helpers/isolated-provider.cjs')
 
 const base = 'http://127.0.0.1:3000/api/v1'
-const id = n => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const pool = new Pool({ connectionString: process.env.DATABASE_URL })
 const password = 'admin'
 const paulista = { latitude: -23.561414, longitude: -46.655881, address: 'Avenida Paulista, São Paulo' }
@@ -14,6 +14,9 @@ let groomer
 let other
 let tutorId
 let otherId
+// Profissional e tutor próprios deste arquivo: o groomer de demonstração e os endereços
+// salvos de tutor@email.com são dados de uso do app e não podem ser apagados pelo teste.
+let fixture
 
 const request = async (route, method = 'GET', body, token) => {
     const response = await fetch(base + route, {
@@ -47,18 +50,19 @@ before(async () => {
     assert.equal(process.env.LOCAL_TEST_MODE, 'true', 'Test requires the explicitly configured local environment')
     const url = new URL(process.env.DATABASE_URL)
     assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && url.pathname === '/mygroomer_dev', 'Refusing nonlocal database')
-    const tutorRow = await pool.query("SELECT id, address FROM users WHERE email = 'tutor@email.com'")
+    fixture = await createIsolatedProvider(pool, { label: 'Enderecos' })
+    const tutorRow = await pool.query('SELECT id, address FROM users WHERE email = $1', [fixture.customerEmail])
     tutorId = tutorRow.rows[0].id
     assert.equal(tutorRow.rows[0].address, 'Endereco ficticio - teste local')
     otherId = crypto.randomUUID()
     await pool.query(
         `INSERT INTO users (id, name, email, password, role, email_verified_at)
          SELECT $1, 'Outro Tutor', $2, password, 'customer', NOW()
-         FROM users WHERE email = 'tutor@email.com'`,
-        [otherId, `outro-${otherId}@mygroomer.test`],
+         FROM users WHERE email = $3`,
+        [otherId, `outro-${otherId}@mygroomer.test`, fixture.customerEmail],
     )
-    tutor = await login('tutor@email.com')
-    groomer = await login('groomer@email.com')
+    tutor = await login(fixture.customerEmail)
+    groomer = await login(fixture.email)
     other = await login(`outro-${otherId}@mygroomer.test`)
     await pool.query('DELETE FROM customer_addresses WHERE customer_id = ANY($1::uuid[])', [[tutorId, otherId]])
 })
@@ -66,6 +70,7 @@ before(async () => {
 after(async () => {
     await pool.query('DELETE FROM customer_addresses WHERE customer_id = ANY($1::uuid[])', [[tutorId, otherId].filter(Boolean)])
     if (otherId) await pool.query('DELETE FROM users WHERE id = $1', [otherId])
+    if (fixture) await fixture.cleanup()
     await pool.end()
 })
 
@@ -164,7 +169,7 @@ test('the default point is accepted by the existing coverage search', async () =
     const created = await request('/customer-addresses', 'POST', addressBody(), tutor)
     assert.equal(created.body.data.is_default, true)
     const coverage = await request(
-        `/providers/coverage?address=${encodeURIComponent(created.body.data.address)}&latitude=${created.body.data.latitude}&longitude=${created.body.data.longitude}&service_id=${id(5)}`,
+        `/providers/coverage?address=${encodeURIComponent(created.body.data.address)}&latitude=${created.body.data.latitude}&longitude=${created.body.data.longitude}&service_id=${fixture.services.banho.id}`,
         'GET',
         undefined,
         tutor,
@@ -172,7 +177,7 @@ test('the default point is accepted by the existing coverage search', async () =
     assert.equal(coverage.status, 200)
     assert.equal(coverage.body.data.latitude, created.body.data.latitude)
     assert.equal(coverage.body.data.longitude, created.body.data.longitude)
-    assert.ok(coverage.body.data.providers.some(item => item.provider_id === id(3)))
+    assert.ok(coverage.body.data.providers.some(item => item.provider_id === fixture.providerId))
     await pool.query('DELETE FROM customer_addresses WHERE customer_id = $1', [tutorId])
 })
 
