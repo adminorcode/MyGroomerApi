@@ -61,11 +61,12 @@ before(async () => {
     assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && url.pathname === '/mygroomer_dev', 'Refusing nonlocal database')
     const passwordHash = await hash('admin', 10)
     for (const [key, role] of [['tutor', 'customer'], ['professional', 'provider']]) {
+    // 076: só profissional aprovado pela equipe recebe pedidos; o fixture representa um aprovado.
         await pool.query(`INSERT INTO users(id, name, email, password, role, email_verified_at)
             VALUES ($1,$2,$3,$4,$5,NOW())`, [ids[key], `Fixture 008 ${key}`, emails[key], passwordHash, role])
     }
-    await pool.query(`INSERT INTO providers(id, user_id, travel_gap_minutes, manual_fit)
-        VALUES ($1,$2,30,false)`, [ids.provider, ids.professional])
+    await pool.query(`INSERT INTO providers(id, user_id, is_verified, travel_gap_minutes, manual_fit)
+        VALUES ($1,$2,true,30,false)`, [ids.provider, ids.professional])
     for (const [offer, service] of [[ids.offer, seedId(5)], [ids.secondOffer, seedId(6)]]) {
         await pool.query(`INSERT INTO provider_services(id, provider_id, service_id, price, is_active,
             price_small, price_medium, price_large, duration_small_minutes, duration_medium_minutes, duration_large_minutes)
