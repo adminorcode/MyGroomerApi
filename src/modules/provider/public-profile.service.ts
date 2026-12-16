@@ -203,9 +203,10 @@ export const removeGalleryPhoto = async (userId: string, photoId: string): Promi
 }
 
 const mediaVisible = async (providerId: string, requesterUserId: string): Promise<boolean> => {
-    const row = await execute<{ user_id: string, has_active_service: boolean }>(undefined, sql`
+    const row = await execute<{ user_id: string, is_verified: boolean | null, has_active_service: boolean }>(undefined, sql`
         SELECT
             ${providers.user_id} AS user_id,
+            ${providers.is_verified} AS is_verified,
             EXISTS (
                 SELECT 1 FROM ${providerServices}
                 WHERE ${providerServices.provider_id} = ${providers.id}
@@ -216,7 +217,9 @@ const mediaVisible = async (providerId: string, requesterUserId: string): Promis
     `)
     const provider = row.rows[0]
     if (!provider) return false
-    return provider.user_id === requesterUserId || provider.has_active_service === true
+    // 076: as fotos públicas seguem o perfil; sem aprovação da equipe, só o dono as vê.
+    return provider.user_id === requesterUserId
+        || (provider.is_verified === true && provider.has_active_service === true)
 }
 
 export const readGalleryPhoto = async (photoId: string, requesterUserId: string): Promise<{ mimeType: string, content: Buffer }> => {

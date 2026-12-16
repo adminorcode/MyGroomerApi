@@ -83,8 +83,11 @@ export const seedLocal = async () => {
             VALUES (${id(3)},${id(2)},true,'mobile_money','000000000','mtn',3,'Demonstracao local')
             ON CONFLICT DO NOTHING
         `)
+        // 076: só profissional aprovado aparece na busca e recebe pedidos. O groomer de demonstração
+        // (groomer@email.com) fica sempre aprovado, inclusive em bancos semeados antes desta regra.
         await execute(client, sql`
             UPDATE ${providers} SET
+            is_verified = true,
             base_address = COALESCE(${providers.base_address}, 'Avenida Paulista, São Paulo'),
             base_latitude = COALESCE(${providers.base_latitude}, -23.561414),
             base_longitude = COALESCE(${providers.base_longitude}, -46.655881),
