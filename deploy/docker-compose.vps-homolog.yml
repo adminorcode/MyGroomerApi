@@ -88,6 +88,10 @@ services:
       NODE_ENV: production
       LOCAL_TEST_MODE: "false"
       PORT: "3000"
+      # A API só é alcançável pelo Cloudflare Tunnel: o rate limit conta por IP do cliente
+      # (cf-connecting-ip), não pelo IP do cloudflared, que é o mesmo para todos.
+      RATE_LIMIT_CLIENT_IP_HEADER: cf-connecting-ip
+      RATE_LIMIT_GENERAL_MAX: ${RATE_LIMIT_GENERAL_MAX:-}
       HOST: 0.0.0.0
       DATABASE_URL: *database-url
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
