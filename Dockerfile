@@ -26,4 +26,5 @@ USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
     CMD wget -q -O /dev/null http://127.0.0.1:3000/health || exit 1
-CMD ["node", "dist/server.js"]
+# --require carrega o OpenTelemetry (084) antes do Express; sem OTEL_EXPORTER_OTLP_ENDPOINT é no-op.
+CMD ["node", "--require", "./dist/observability/instrumentation.js", "dist/server.js"]
