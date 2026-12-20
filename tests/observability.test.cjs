@@ -123,6 +123,28 @@ test('production logger writes JSON to stdout with service and env, without logs
     assert.equal(http.level, 'http')
 })
 
+test('error handler logs client errors (4xx) as warn without stack and server errors as error', () => {
+    const errorHandlerPath = path.join(dist, 'shared', 'http', 'error-handler.js')
+    const errorsPath = path.join(dist, 'shared', 'errors.js')
+    const { lines } = runChild(`
+        const { errorHandler } = require(${JSON.stringify(errorHandlerPath)})
+        const { AppError } = require(${JSON.stringify(errorsPath)})
+        const res = { status(code) { this.code = code; return this }, json() { return this } }
+        const parseError = Object.assign(new Error('Unexpected token'), { type: 'entity.parse.failed' })
+        for (const err of [new AppError('Token inválido', 401), new AppError('Não encontrado', 404), parseError,
+                           new AppError('Falhou', 500), new Error('boom')]) {
+            errorHandler(err, {}, res, () => {})
+        }
+    `)
+    assert.deepEqual(lines.map(l => [l.level, l.status ?? null, 'stack' in l]), [
+        ['warn', 401, false],
+        ['warn', 404, false],
+        ['warn', 400, false],
+        ['error', null, true],
+        ['error', null, true],
+    ])
+})
+
 test('logger honors OTEL_SERVICE_NAME, NODE_ENV fallback and LOG_LEVEL', () => {
     const { lines } = runChild(`
         const { logger } = require(${JSON.stringify(loggerPath)})
