@@ -16,6 +16,11 @@ services:
       POSTGRES_DB: tiodepet
       POSTGRES_USER: tiodepet
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      # 15433 porque a 5432 da VPS é da Journey Core. Sem POSTGRES_BIND_ADDRESS no .env,
+      # escuta só no localhost da VPS (túnel SSH). 0.0.0.0 abre para a internet: o Docker
+      # publica a porta por cima do ufw, então a proteção é a senha e a security list da Oracle.
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:15433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
