@@ -16,6 +16,11 @@ services:
       POSTGRES_DB: tiodepet
       POSTGRES_USER: tiodepet
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      # 15433 porque a 5432 da VPS é da Journey Core. Sem POSTGRES_BIND_ADDRESS no .env,
+      # escuta só no localhost da VPS (túnel SSH). 0.0.0.0 abre para a internet: o Docker
+      # publica a porta por cima do ufw, então a proteção é a senha e a security list da Oracle.
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:15433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -115,6 +120,10 @@ services:
       FIRST_ADMIN_EMAIL: ${FIRST_ADMIN_EMAIL:-}
       GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
       PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+      # 084: métricas e traces por OTLP para o Alloy da VPS (rede obs_net). Vazio = desligado.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-tiodepet-api}
+      DEPLOY_ENV: homolog
     depends_on:
       postgres:
         condition: service_healthy
@@ -125,6 +134,7 @@ services:
     networks:
       - internal
       - tunnel_net
+      - obs_net
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=tunnel_net"
@@ -162,3 +172,7 @@ networks:
   tunnel_net:
     external: true
     name: tunnel_net
+  # Stack de observabilidade da VPS (observability-base): o Alloy recebe OTLP em alloy:4318.
+  obs_net:
+    external: true
+    name: obs_net
