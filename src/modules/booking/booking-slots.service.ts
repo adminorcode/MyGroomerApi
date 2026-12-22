@@ -18,7 +18,7 @@ export type BookingSlotInput = {
     customer_longitude?: number | string | null
 }
 
-const customerCoordinates = (input: Pick<BookingSlotInput, 'customer_latitude' | 'customer_longitude'>) => {
+export const customerCoordinates = (input: Pick<BookingSlotInput, 'customer_latitude' | 'customer_longitude'>) => {
     if (input.customer_latitude == null || input.customer_longitude == null) return null
     const latitude = Number(input.customer_latitude)
     const longitude = Number(input.customer_longitude)

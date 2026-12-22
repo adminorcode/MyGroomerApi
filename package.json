@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "npm run build && node --test tests/runtime.test.cjs tests/email.test.cjs tests/rate-limit.test.cjs",
-    "test:local": "node --test tests/local.integration.test.cjs tests/pet-care.integration.test.cjs tests/provider-verification.integration.test.cjs tests/provider-verification-gate.integration.test.cjs tests/admin-audit.integration.test.cjs tests/admin-users.integration.test.cjs tests/review-moderation.integration.test.cjs tests/admin-invites.integration.test.cjs tests/abuse-reports.integration.test.cjs",
+    "test": "npm run build && node --test tests/runtime.test.cjs tests/email.test.cjs tests/rate-limit.test.cjs tests/service-area.test.cjs",
+    "test:local": "node --test tests/local.integration.test.cjs tests/pet-care.integration.test.cjs tests/provider-verification.integration.test.cjs tests/provider-verification-gate.integration.test.cjs tests/admin-audit.integration.test.cjs tests/admin-users.integration.test.cjs tests/review-moderation.integration.test.cjs tests/admin-invites.integration.test.cjs tests/abuse-reports.integration.test.cjs tests/service-area.integration.test.cjs",
     "db:migrate": "ts-node src/scripts/migrate.ts",
     "email:test": "ts-node src/scripts/send-test-email.ts",
     "db:seed": "ts-node src/scripts/seed-local.ts",

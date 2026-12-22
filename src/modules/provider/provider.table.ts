@@ -50,6 +50,11 @@ export const providers = pgTable('providers', {
     public_photo: bytea('public_photo'),
     public_photo_mime: text('public_photo_mime'),
     public_photo_id: uuid('public_photo_id'),
+    // Plano 038: raio desligável e lugar público da base.
+    radius_enabled: boolean('radius_enabled').notNull().default(true),
+    base_district: varchar('base_district', { length: 100 }),
+    base_city: varchar('base_city', { length: 100 }),
+    base_state: varchar('base_state', { length: 2 }),
 }, (table) => [
     uniqueIndex('providers_user_unique_idx').on(table.user_id),
     check('providers_base_latitude_check', sql`${table.base_latitude} IS NULL OR (${table.base_latitude} >= -90 AND ${table.base_latitude} <= 90)`),
@@ -191,6 +196,39 @@ export const geocodeCache = pgTable('geocode_cache', {
     check('geocode_cache_postal_code_check', sql`${table.postal_code} ~ '^[0-9]{8}$'`),
     check('geocode_cache_latitude_check', sql`${table.latitude} >= -90 AND ${table.latitude} <= 90`),
     check('geocode_cache_longitude_check', sql`${table.longitude} >= -180 AND ${table.longitude} <= 180`),
+])
+
+/** Plano 038: cidades e bairros que ampliam ou recortam a área do profissional. */
+export const providerServiceAreas = pgTable('provider_service_areas', {
+    id: uuid('id').primaryKey().defaultRandom(),
+    provider_id: uuid('provider_id').notNull(),
+    kind: varchar('kind', { length: 10 }).notNull(),
+    mode: varchar('mode', { length: 10 }).notNull(),
+    name: varchar('name', { length: 100 }).notNull(),
+    city: varchar('city', { length: 100 }).notNull(),
+    state: varchar('state', { length: 2 }).notNull(),
+    name_key: varchar('name_key', { length: 100 }).notNull(),
+    city_key: varchar('city_key', { length: 100 }).notNull(),
+    created_at: timestamptz('created_at').defaultNow().notNull(),
+}, (table) => [
+    uniqueIndex('provider_service_areas_unique').on(table.provider_id, table.kind, table.mode, table.name_key, table.city_key, table.state),
+    check('provider_service_areas_kind_check', sql`${table.kind} IN ('city', 'district')`),
+    check('provider_service_areas_mode_check', sql`${table.mode} IN ('include', 'exclude')`),
+    check('provider_service_areas_city_check', sql`${table.kind} <> 'city' OR (${table.mode} = 'include' AND ${table.name_key} = ${table.city_key})`),
+    check('provider_service_areas_state_check', sql`${table.state} ~ '^[A-Z]{2}$'`),
+    check('provider_service_areas_keys_check', sql`${table.name_key} <> '' AND ${table.city_key} <> ''`),
+])
+
+/** Plano 038: bairro e cidade por coordenada arredondada em 4 casas. */
+export const geocodePlaceCache = pgTable('geocode_place_cache', {
+    latitude: numeric('latitude', { precision: 7, scale: 4 }).notNull(),
+    longitude: numeric('longitude', { precision: 7, scale: 4 }).notNull(),
+    districts: text('districts').array().notNull().default(sql`'{}'::text[]`),
+    city: varchar('city', { length: 100 }).notNull(),
+    state: varchar('state', { length: 2 }).notNull(),
+    created_at: timestamptz('created_at').defaultNow().notNull(),
+}, (table) => [
+    primaryKey({ columns: [table.latitude, table.longitude] }),
 ])
 
 export const providerVerificationRequests = pgTable('provider_verification_requests', {

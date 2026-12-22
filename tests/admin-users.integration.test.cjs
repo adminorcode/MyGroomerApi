@@ -217,7 +217,7 @@ test('admin finds, inspects, suspends and reactivates accounts', async () => {
     assert.equal(detail.pets, null)
     assert.deepEqual(detail.provider.professional_types, ['Groomer'])
     assert.deepEqual(detail.provider.services, [{ id: ids.offer, name: `Banho ${tag}`, price: 80, is_active: true }])
-    assert.deepEqual(detail.provider.area, { base_address: 'Rua da Base, 100 - Porto Alegre', radius_km: 5 })
+    assert.deepEqual(detail.provider.area, { base_address: 'Rua da Base, 100 - Porto Alegre', radius_enabled: true, radius_km: 5 })
     assert.deepEqual(detail.provider.routine.map(day => [day.weekday, day.start_minute, day.end_minute, day.break_start_minute]), [[1, 540, 1080, 720], [3, 540, 1020, null]])
     assert.deepEqual(detail.booking_counts, { pending_confirmation: 1, completed: 1 })
     // AC-04: pedidos abertos listados.

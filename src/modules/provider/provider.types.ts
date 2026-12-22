@@ -80,7 +80,8 @@ export type CoverageSearchRow = {
     price: number
     average_rating: number
     review_count: number
-    radius_km: number
+    /** Nulo com o raio desligado. */
+    radius_km: number | null
     distance_km: number
     professional_types: string[]
     services: CoverageService[]
@@ -103,8 +104,14 @@ export type PublicProfileService = {
 }
 
 export type PublicProfileArea = {
-    radius_km: 3 | 5 | 8 | 10
-    address: string
+    /** Nulo com o raio desligado. */
+    radius_km: 3 | 5 | 8 | 10 | null
+    /** Lugar da base, nunca o endereço. Nulos até o profissional salvar o local de novo. */
+    district: string | null
+    city: string | null
+    state: string | null
+    /** Só inclusões: os bairros excluídos são privados. */
+    included: { kind: 'city' | 'district', name: string, city: string, state: string }[]
 }
 
 export type PublicProfileDay = {

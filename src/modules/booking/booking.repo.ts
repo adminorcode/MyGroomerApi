@@ -3,11 +3,21 @@ import { logger } from '../../config/logger.config'
 import { col, execute, sql } from '../../shared/db/drizzle'
 import { Booking, BookingStatus, CreateBookingInput } from './booking.types'
 import { bookings } from './booking.table'
+import type { AreaStatus } from '../provider/service-area'
 import { QueryType } from '../../types/pagination.types'
 
 const serviceNameSql = `COALESCE(NULLIF(btrim(provider_services.custom_name), ''), services.name)`
 
 const numberOrNull = <T>(value: T) => (value == null ? value : Number(value))
+
+/**
+ * Plano 038: `area_status` é só do profissional. As leituras de `bookings.*` saem sem ele, para nenhuma
+ * resposta ao tutor o levar por engano; quem pode ver usa `readBookingAreaStatus`.
+ */
+const withoutAreaStatus = (row: Booking): Booking => {
+    const { area_status: _private, ...visible } = row as Booking & { area_status?: unknown }
+    return visible
+}
 
 const normalizeBookingRow = (row: Booking | undefined): Booking | null => {
     if (!row) return null
@@ -22,7 +32,7 @@ const normalizeBookingRow = (row: Booking | undefined): Booking | null => {
 /** Plano 059: o pg devolve `numeric` como texto; a taxa e o total saem como número. */
 function normalizeMoneyColumns(row: Booking): Booking {
     return {
-        ...row,
+        ...withoutAreaStatus(row),
         price: numberOrNull(row.price),
         service_price: numberOrNull(row.service_price),
         travel_fee_amount: numberOrNull(row.travel_fee_amount),
@@ -80,7 +90,7 @@ export const insertBooking = async (
         INSERT INTO ${bookings} (
             id, customer_id, pet_id, provider_service_id, scheduled_at, customer_location, booking_status,
             customer_latitude, customer_longitude, duration_minutes, service_price, tutor_products, travel_minutes,
-            travel_fee_mode, travel_fee_amount, travel_fee_per_km, travel_round_trip_km
+            travel_fee_mode, travel_fee_amount, travel_fee_per_km, travel_round_trip_km, area_status
         )
         VALUES (
             ${bookingId}, ${bookingInput.customer_id}, ${bookingInput.pet_id}, ${bookingInput.provider_service_id},
@@ -89,16 +99,24 @@ export const insertBooking = async (
             ${bookingInput.duration_minutes ?? null}, ${bookingInput.service_price ?? null},
             ${bookingInput.tutor_products ?? null}, ${bookingInput.travel_minutes ?? null},
             ${bookingInput.travel_fee_mode ?? null}, ${bookingInput.travel_fee_amount ?? null},
-            ${bookingInput.travel_fee_per_km ?? null}, ${bookingInput.travel_round_trip_km ?? null}
+            ${bookingInput.travel_fee_per_km ?? null}, ${bookingInput.travel_round_trip_km ?? null},
+            ${bookingInput.area_status ?? null}
         )
         RETURNING *
     `)
-    return result.rows[0] || null
+    return result.rows[0] ? withoutAreaStatus(result.rows[0]) : null
 }
 
 export const findBookingById = async (bookingId: string, client?: PoolClient): Promise<Booking | null> => {
     const result = await execute<Booking>(client, sql`${bookingDetailSelect} WHERE ${bookings.id} = ${bookingId}`)
     return normalizeBookingRow(result.rows[0])
+}
+
+export const readBookingAreaStatus = async (bookingId: string): Promise<AreaStatus | null> => {
+    const result = await execute<{ area_status: AreaStatus | null }>(undefined, sql`
+        SELECT ${bookings.area_status} AS area_status FROM ${bookings} WHERE ${bookings.id} = ${bookingId}
+    `)
+    return result.rows[0]?.area_status ?? null
 }
 
 export const findOpenBookingRequest = async (
@@ -182,7 +200,7 @@ export const updateBookingStatus = async (
         WHERE ${bookings.id} = ${bookingId}${expectedFilter}
         RETURNING *
     `)
-    return result.rows[0] || null
+    return result.rows[0] ? withoutAreaStatus(result.rows[0]) : null
 }
 
 export const updateBookingSchedule = async (
@@ -207,7 +225,7 @@ export const updateBookingSchedule = async (
           AND (${statusFilter})
         RETURNING *
     `)
-    return result.rows[0] || null
+    return result.rows[0] ? withoutAreaStatus(result.rows[0]) : null
 }
 
 export const lockBookingStatus = async (bookingId: string, client: PoolClient): Promise<BookingStatus | null> => {
@@ -229,7 +247,7 @@ export const moveBookingToPendingConfirmation = async (bookingId: string, client
           AND ${bookings.booking_status} = ${BookingStatus.PENDING_PAYMENT}
         RETURNING *
     `)
-    return result.rows[0] || null
+    return result.rows[0] ? withoutAreaStatus(result.rows[0]) : null
 }
 
 export const providerServiceHasBookings = async (providerServiceId: string, client?: PoolClient): Promise<boolean> => {
