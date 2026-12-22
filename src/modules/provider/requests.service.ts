@@ -2,6 +2,7 @@ import { execute, sql } from '../../shared/db/drizzle'
 import { providerServices } from './provider.table'
 import { canStillConflict, readScheduleWarnings } from './schedule-warnings.service'
 import { ProviderRequestsQuery } from './requests.schemas'
+import { AreaStatus } from './service-area'
 
 const TIMEZONE = 'America/Sao_Paulo'
 
@@ -34,6 +35,7 @@ type RequestRow = {
     travel_fee_per_km: string | number | null
     travel_round_trip_km: string | number | null
     total_price: string | number | null
+    area_status: AreaStatus | null
 }
 
 const asNumberOrNull = (value: string | number | null): number | null => {
@@ -72,6 +74,7 @@ export const listProviderRequests = async (providerId: string, query: ProviderRe
                 b.travel_fee_amount,
                 b.travel_fee_per_km,
                 b.travel_round_trip_km,
+                b.area_status,
                 -- Plano 059: serviço + deslocamento gravados; sem taxa gravada, o serviço; por km a combinar, null.
                 CASE
                     WHEN b.travel_fee_mode IS NULL THEN COALESCE(b.service_price, ${providerServices.price})
@@ -128,6 +131,8 @@ export const listProviderRequests = async (providerId: string, query: ProviderRe
             pet_has_stored_photo: row.pet_has_stored_photo === true,
             tutor_products: row.tutor_products,
             schedule_warnings: warnings.get(row.id) ?? [],
+            // Plano 038: situação do endereço no envio do pedido.
+            area_status: row.area_status,
         })),
     }
 }

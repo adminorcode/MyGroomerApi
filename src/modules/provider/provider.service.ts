@@ -228,6 +228,8 @@ export const fetchProvidersByCoverage = async (input: {
     latitude: number
     longitude: number
     customerId: string
+    /** Plano 038: quem atende o endereço, já decidido por `listProvidersServing`. */
+    providerIds: string[]
     serviceId?: string
     categoryId?: string
     text?: string
@@ -238,7 +240,7 @@ export const fetchProvidersByCoverage = async (input: {
             SELECT
                 ${providers.id},
                 ${providers.user_id},
-                ${providers.radius_km},
+                CASE WHEN ${providers.radius_enabled} THEN ${providers.radius_km} END AS radius_km,
                 users.name,
                 users.profile_picture,
                 ${providers.is_verified} AS is_verified,
@@ -274,12 +276,11 @@ export const fetchProvidersByCoverage = async (input: {
             WHERE users.suspended_at IS NULL
                 AND ${providers.base_latitude} IS NOT NULL
                 AND ${providers.base_longitude} IS NOT NULL
-                AND ${providers.radius_km} IS NOT NULL
+                AND ${providers.id} = ANY(${sql.param(input.providerIds)}::uuid[])
         ),
         nearby AS (
             SELECT located.*
             FROM located
-            WHERE located.distance_km <= located.radius_km
         ),
         offers AS (
             SELECT

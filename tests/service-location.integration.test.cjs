@@ -34,7 +34,8 @@ const login = async email => {
 
 const locationRow = () => pool.query(
     `SELECT base_address, base_postal_code, base_complement, base_latitude, base_longitude,
-            radius_km, travel_fee_mode, travel_fee_fixed, travel_fee_per_km
+            radius_km, travel_fee_mode, travel_fee_fixed, travel_fee_per_km,
+            radius_enabled, base_district, base_city, base_state
      FROM providers WHERE id = $1`,
     [providerId],
 )
@@ -74,7 +75,11 @@ after(async () => {
                 radius_km = $7,
                 travel_fee_mode = $8,
                 travel_fee_per_km = $9,
-                travel_fee_fixed = $10
+                travel_fee_fixed = $10,
+                radius_enabled = $11,
+                base_district = $12,
+                base_city = $13,
+                base_state = $14
              WHERE id = $1`,
             [
                 providerId,
@@ -87,6 +92,10 @@ after(async () => {
                 snapshot.travel_fee_mode,
                 snapshot.travel_fee_per_km,
                 snapshot.travel_fee_fixed,
+                snapshot.radius_enabled,
+                snapshot.base_district,
+                snapshot.base_city,
+                snapshot.base_state,
             ],
         )
     }

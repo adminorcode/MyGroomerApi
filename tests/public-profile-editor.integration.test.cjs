@@ -176,13 +176,17 @@ test('blank description is stored as null and the public area omits the private 
     assert.equal(profile.status, 200)
     assert.equal(profile.body.data.attendance_rules, null)
     const location = await pool.query(
-        'SELECT base_address, radius_km, base_complement, base_latitude FROM providers WHERE id = $1',
+        'SELECT base_address, radius_km, base_complement, base_latitude, base_district, base_city, base_state FROM providers WHERE id = $1',
         [demoProviderId],
     )
     assert.deepEqual(profile.body.data.area, {
         radius_km: Number(location.rows[0].radius_km),
-        address: location.rows[0].base_address,
+        district: location.rows[0].base_district,
+        city: location.rows[0].base_city,
+        state: location.rows[0].base_state,
+        included: [],
     })
+    assert.equal(JSON.stringify(profile.body).includes(location.rows[0].base_address), false)
     assert.equal(profile.body.data.area.complement, undefined)
     assert.equal(profile.body.data.base_latitude, undefined)
     assert.equal(profile.body.data.base_complement, undefined)
