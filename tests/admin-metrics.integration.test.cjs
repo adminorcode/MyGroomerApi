@@ -93,9 +93,10 @@ before(async () => {
         )
     }
     // A atende em Porto Alegre (raio 8 km) e é quem aparece na busca com resultado.
+    // 076: só profissional aprovado pela equipe aparece na busca.
     await pool.query(
-        `INSERT INTO providers(id, user_id, travel_gap_minutes, manual_fit, base_latitude, base_longitude, radius_km)
-         VALUES ($1,$2,30,false,-30.0277,-51.2287,8)`, [ids.providerA, ids.userA],
+        `INSERT INTO providers(id, user_id, is_verified, travel_gap_minutes, manual_fit, base_latitude, base_longitude, radius_km)
+         VALUES ($1,$2,true,30,false,-30.0277,-51.2287,8)`, [ids.providerA, ids.userA],
     )
     for (const [provider, user] of [[ids.providerB, ids.userB], [ids.providerC, ids.userC], [ids.providerD, ids.userD], [ids.providerE, ids.userE]]) {
         await pool.query('INSERT INTO providers(id, user_id, travel_gap_minutes, manual_fit) VALUES ($1,$2,30,false)', [provider, user])

@@ -3,27 +3,26 @@ const { test, before, after, describe } = require('node:test')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const { Pool } = require('pg')
+const { createIsolatedProvider } = require('./helpers/isolated-provider.cjs')
 
+// Profissional e tutor próprios (helper isolated-provider): o groomer@email.com do mygroomer_dev
+// muda pelo uso do app (preços, agenda, descrição) e não pode ser alterado por teste.
 const base = 'http://127.0.0.1:3000/api/v1'
-const id = n => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const demoProviderId = id(3)
-const banhoId = id(10)
 const pool = new Pool({ connectionString: process.env.DATABASE_URL })
 const password = 'Profile#2026'
 const createdEmails = []
 const typeIds = [crypto.randomUUID(), crypto.randomUUID()]
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 const pngFile = { name: 'foto.png', mime_type: 'image/png', size: png.length, base64: png.toString('base64') }
+let fixture
+let isolatedProviderId
+let banhoId
 let tutor
 let groomer
 let owner
 let other
 let originalRules
 let originalVerified
-let originalLarge
-let originalPhoto
-let originalRoutine
-let originalDays
 
 const request = async (route, method = 'GET', body, token) => {
     const response = await fetch(base + route, {
@@ -95,60 +94,27 @@ before(async () => {
         'INSERT INTO professional_types(id, name, is_active) VALUES ($1, $3, true), ($2, $4, true)',
         [typeIds[0], typeIds[1], `Perfil tipo ${typeIds[0]}`, `Perfil tipo ${typeIds[1]}`],
     )
-    tutor = await login('tutor@email.com')
-    groomer = await login('groomer@email.com')
+    fixture = await createIsolatedProvider(pool, { label: 'Perfil' })
+    isolatedProviderId = fixture.providerId
+    banhoId = fixture.offers.banho
+    tutor = await login(fixture.customerEmail)
+    groomer = await login(fixture.email)
     owner = await signup()
     other = await signup()
-    const provider = await pool.query(
-        `SELECT attendance_rules, is_verified, public_photo, public_photo_mime, public_photo_id,
-                travel_gap_minutes, manual_fit
-         FROM providers WHERE id = $1`,
-        [demoProviderId],
-    )
+    const provider = await pool.query('SELECT attendance_rules, is_verified FROM providers WHERE id = $1', [isolatedProviderId])
     originalRules = provider.rows[0].attendance_rules
     originalVerified = provider.rows[0].is_verified
-    originalPhoto = provider.rows[0]
-    originalRoutine = {
-        travel_gap_minutes: provider.rows[0].travel_gap_minutes,
-        manual_fit: provider.rows[0].manual_fit,
-    }
-    originalDays = (await pool.query(
-        'SELECT weekday, start_minute, end_minute, break_start_minute, break_end_minute FROM provider_weekdays WHERE provider_id = $1',
-        [demoProviderId],
-    )).rows
-    originalLarge = (await pool.query('SELECT price_large FROM provider_services WHERE id = $1', [banhoId])).rows[0].price_large
 })
 
 after(async () => {
-    await pool.query(
-        `UPDATE providers SET attendance_rules = $2, is_verified = $3,
-            public_photo = $4, public_photo_mime = $5, public_photo_id = $6,
-            travel_gap_minutes = $7, manual_fit = $8
-         WHERE id = $1`,
-        [
-            demoProviderId,
-            originalRules,
-            originalVerified,
-            originalPhoto.public_photo,
-            originalPhoto.public_photo_mime,
-            originalPhoto.public_photo_id,
-            originalRoutine.travel_gap_minutes,
-            originalRoutine.manual_fit,
-        ],
-    )
-    await pool.query('DELETE FROM provider_weekdays WHERE provider_id = $1', [demoProviderId])
-    for (const row of originalDays) {
-        await pool.query(
-            `INSERT INTO provider_weekdays(provider_id, weekday, start_minute, end_minute, break_start_minute, break_end_minute)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
-            [demoProviderId, row.weekday, row.start_minute, row.end_minute, row.break_start_minute, row.break_end_minute],
-        )
+    try {
+        // A galeria, a agenda e a descrição são do profissional isolado: saem com ele no cleanup.
+        if (fixture) await fixture.cleanup()
+        await pool.query('DELETE FROM users WHERE email = ANY($1::text[])', [createdEmails])
+        await pool.query('DELETE FROM professional_types WHERE id = ANY($1::uuid[])', [typeIds])
+    } finally {
+        await pool.end()
     }
-    await pool.query('DELETE FROM provider_gallery_photos WHERE provider_id = $1', [demoProviderId])
-    await pool.query('UPDATE provider_services SET price_large = $2 WHERE id = $1', [banhoId, originalLarge])
-    await pool.query('DELETE FROM users WHERE email = ANY($1::text[])', [createdEmails])
-    await pool.query('DELETE FROM professional_types WHERE id = ANY($1::uuid[])', [typeIds])
-    await pool.end()
 })
 
 describe('public profile editor', { concurrency: 1 }, () => {
@@ -163,7 +129,7 @@ test('tutor cannot edit the public profile and verification stays read-only', as
     assert.equal(tooLong.status, 400)
     const forged = await request('/providers/me/description', 'PUT', { attendance_rules: 'Texto', is_verified: false }, groomer)
     assert.equal(forged.status, 400)
-    const stored = await pool.query('SELECT is_verified, attendance_rules FROM providers WHERE id = $1', [demoProviderId])
+    const stored = await pool.query('SELECT is_verified, attendance_rules FROM providers WHERE id = $1', [isolatedProviderId])
     assert.equal(stored.rows[0].is_verified, originalVerified)
     assert.equal(stored.rows[0].attendance_rules, originalRules)
 })
@@ -177,7 +143,7 @@ test('blank description is stored as null and the public area omits the private 
     assert.equal(profile.body.data.attendance_rules, null)
     const location = await pool.query(
         'SELECT base_address, radius_km, base_complement, base_latitude, base_district, base_city, base_state FROM providers WHERE id = $1',
-        [demoProviderId],
+        [isolatedProviderId],
     )
     assert.deepEqual(profile.body.data.area, {
         radius_km: Number(location.rows[0].radius_km),

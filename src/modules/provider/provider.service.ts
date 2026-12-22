@@ -51,6 +51,16 @@ export const findProviderUserId = async (providerId: string, client?: PoolClient
     return result.rows[0]?.user_id ?? null
 }
 
+/** 076: só o profissional aprovado pela equipe (`is_verified`) aparece para tutores e recebe pedidos. */
+export const PROVIDER_NOT_VERIFIED_MESSAGE = 'Este profissional ainda não foi aprovado pela equipe.'
+
+export const isProviderVerified = async (providerId: string, client?: PoolClient): Promise<boolean> => {
+    const result = await execute<{ is_verified: boolean | null }>(client, sql`
+        SELECT ${providers.is_verified} AS is_verified FROM ${providers} WHERE ${providers.id} = ${providerId}
+    `)
+    return result.rows[0]?.is_verified === true
+}
+
 export const professionalTypeHasOffers = async (typeId: string, client: PoolClient): Promise<boolean> => {
     const result = await execute(client, sql`
         SELECT 1 FROM ${providerServices}
@@ -151,10 +161,11 @@ export const findProviderServiceByIdWithProviderDetails = async (provider_servic
 }
 
 export const findPublicProfileByOfferId = async (providerServiceId: string, requesterUserId?: string): Promise<PublicProfile | null> => {
-    const entry = await execute<{ provider_id: string, is_active: boolean, user_id: string }>(undefined, sql`
+    const entry = await execute<{ provider_id: string, is_active: boolean, is_verified: boolean | null, user_id: string }>(undefined, sql`
         SELECT
             ${providerServices.provider_id} AS provider_id,
             ${providerServices.is_active} AS is_active,
+            ${providers.is_verified} AS is_verified,
             ${providers.user_id} AS user_id
         FROM ${providerServices}
         INNER JOIN ${providers} ON ${providers.id} = ${providerServices.provider_id}
@@ -163,6 +174,8 @@ export const findPublicProfileByOfferId = async (providerServiceId: string, requ
     const row = entry.rows[0]
     if (!row) return null
     if (row.is_active === false && row.user_id !== requesterUserId) return null
+    // 076: sem aprovação da equipe, o perfil só aparece para o próprio profissional.
+    if (row.is_verified !== true && row.user_id !== requesterUserId) return null
     return presentPublicProfile(row.provider_id)
 }
 
@@ -173,7 +186,14 @@ export const fetchProviderServices = async (
 ): Promise<ProviderService[] | null> => {
     const conditions: SQL[] = []
     if (provider_id) conditions.push(sql`${providerServices.provider_id} = ${provider_id}`)
-    if (!includeInactive) conditions.push(sql`${providerServices.is_active}`)
+    if (!includeInactive) {
+        // Visão de terceiros (o controller só inclui inativos para o dono): 076, sem aprovação nada aparece.
+        conditions.push(sql`${providerServices.is_active}`)
+        conditions.push(sql`EXISTS (
+            SELECT 1 FROM ${providers}
+            WHERE ${providers.id} = ${providerServices.provider_id} AND ${providers.is_verified} IS TRUE
+        )`)
+    }
     const whereClause = conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``
     const page = query.page || 1
     const limit = query.limit || 10
@@ -211,10 +231,13 @@ export const fetchServiceProviders = async (service_id: string): Promise<Provide
             users.name,
             users.profile_picture
         FROM ${providerServices}
-        LEFT JOIN ${providers} ON ${providerServices.provider_id} = ${providers.id}
-        LEFT JOIN users ON ${providers.user_id} = users.id
+        INNER JOIN ${providers} ON ${providerServices.provider_id} = ${providers.id}
+        INNER JOIN users ON ${providers.user_id} = users.id
         WHERE ${providerServices.service_id} = ${service_id}
           AND ${providerServices.is_active}
+          -- 076: só profissional aprovado pela equipe; 065 (D05): conta suspensa fica de fora.
+          AND ${providers.is_verified} IS TRUE
+          AND users.suspended_at IS NULL
     `)
     const rows = result.rows || []
     await setCache(cacheKey, rows, CACHE_TTL.PROVIDER_SERVICES)
@@ -274,6 +297,8 @@ export const fetchProvidersByCoverage = async (input: {
             INNER JOIN users ON ${providers.user_id} = users.id
             -- 065 (D05): profissional com conta suspensa some da busca do tutor.
             WHERE users.suspended_at IS NULL
+                -- 076: só aparece quem foi aprovado pela equipe (validação do cadastro).
+                AND ${providers.is_verified} IS TRUE
                 AND ${providers.base_latitude} IS NOT NULL
                 AND ${providers.base_longitude} IS NOT NULL
                 AND ${providers.id} = ANY(${sql.param(input.providerIds)}::uuid[])

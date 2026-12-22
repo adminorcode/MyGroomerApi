@@ -83,8 +83,9 @@ before(async () => {
             [ids[key], `Fixture 017 ${key}`, emails[key], passwordHash, role, key === 'tutor' ? '+5511999999999' : null],
         )
     }
+    // 076: só profissional aprovado pela equipe recebe pedidos; o fixture representa um aprovado.
     await pool.query(
-        `INSERT INTO providers(id, user_id, travel_gap_minutes, manual_fit) VALUES ($1,$2,30,false), ($3,$4,30,false)`,
+        `INSERT INTO providers(id, user_id, is_verified, travel_gap_minutes, manual_fit) VALUES ($1,$2,true,30,false), ($3,$4,true,30,false)`,
         [ids.provider, ids.professional, ids.otherProvider, ids.other],
     )
     await pool.query(

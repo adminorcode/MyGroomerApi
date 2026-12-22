@@ -32,7 +32,7 @@ import {
     updateBookingSchedule,
 } from './booking.repo'
 
-export { findBookingById, lockBookingStatus }
+export { findBookingById, isBookingProvider, lockBookingStatus }
 
 export const hasBookingsForProviderService = async (providerServiceId: string): Promise<boolean> => {
     return providerServiceHasBookings(providerServiceId)

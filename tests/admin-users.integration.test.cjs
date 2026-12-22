@@ -320,3 +320,85 @@ test('suspendUser rolls back when the audit record fails', async () => {
     await assert.rejects(suspendUser(randomUUID(), ids.tutor, 'Motivo de teste do rastro.'))
     assert.equal((await userRow(ids.tutor)).suspended_at, null)
 })
+
+test('admin edits account data, role and keeps the audit trail (075)', async () => {
+    const extra = randomUUID()
+    const extraEmail = `rafa-${tag}@mygroomer.test`
+    const hash = await bcrypt.hash(PASSWORD, 4)
+    await pool.query(
+        "INSERT INTO users(id, name, email, password, role, email_verified_at, phone_number) VALUES ($1,'Rafa Tutor',$2,$3,'customer',NOW(),'+5551987650000')",
+        [extra, extraEmail, hash],
+    )
+    const login = await request('/auth/login', 'POST', { email: extraEmail, password: PASSWORD })
+    assert.equal(login.status, 200)
+    const extraToken = login.body.token
+    const reason = 'Pedido do próprio usuário pelo suporte.'
+    const patch = (userId, body, token = tokens.admin) => request(`/admin/users/${userId}`, 'PATCH', body, token)
+
+    // Só admin edita.
+    assert.equal((await patch(extra, { name: 'X', reason }, extraToken)).status, 403)
+    assert.equal((await request(`/admin/users/${extra}`, 'PATCH', { name: 'X', reason })).status, 401)
+
+    // Validação: motivo, ao menos um campo, telefone, e-mail, campo desconhecido.
+    assert.equal((await patch(extra, { name: 'Rafa' })).status, 400)
+    assert.equal((await patch(extra, { reason })).status, 400)
+    assert.equal((await patch(extra, { phone_number: '51 9999', reason })).status, 400)
+    assert.equal((await patch(extra, { phone_number: '+5501987654321', reason })).status, 400)
+    assert.equal((await patch(extra, { email: 'sem-arroba', reason })).status, 400)
+    assert.equal((await patch(extra, { name: '   ', reason })).status, 400)
+    assert.equal((await patch(extra, { password: 'x', reason })).status, 400)
+    // E-mail de outra conta, mesmo com outra caixa: 409.
+    assert.equal((await patch(extra, { email: emails.tutor.toUpperCase(), reason })).status, 409)
+    // Tutor sem telefone: 422. Admin não é editável: 422.
+    assert.equal((await patch(extra, { phone_number: null, reason })).status, 422)
+    assert.equal((await patch(ids.otherAdmin, { name: 'Beto', reason })).status, 422)
+
+    const edited = await patch(extra, {
+        name: 'Rafaela Souza', email: `rafaela-${tag}@mygroomer.test`, phone_number: '+5551912340000', address: '  Rua Nova, 5  ', reason,
+    })
+    assert.equal(edited.status, 200, JSON.stringify(edited.body))
+    assert.deepEqual(edited.body.changed.sort(), ['address', 'email', 'name', 'phone_number'])
+    assert.equal(edited.body.data.name, 'Rafaela Souza')
+    assert.equal(edited.body.data.address, 'Rua Nova, 5')
+    assert.equal(edited.body.data.phone_number, '+5551912340000')
+    // Login passa a ser pelo e-mail novo. A sessão aberta continua (papel não mudou).
+    assert.notEqual((await request('/auth/login', 'POST', { email: extraEmail, password: PASSWORD })).status, 200)
+    assert.equal((await request('/auth/login', 'POST', { email: `rafaela-${tag}@mygroomer.test`, password: PASSWORD })).status, 200)
+    assert.equal((await request('/admin/users', 'GET', undefined, extraToken)).status, 403)
+
+    // Sem mudança real: 200 sem novo registro no rastro.
+    const before = (await auditRows(extra)).length
+    const same = await patch(extra, { name: 'Rafaela Souza', reason })
+    assert.equal(same.status, 200)
+    assert.deepEqual(same.body.changed, [])
+    assert.equal((await auditRows(extra)).length, before)
+
+    // Troca de papel: tutor vira profissional, ganha registro de profissional sem selo e perde a sessão antiga.
+    const toProvider = await patch(extra, { role: 'provider', reason })
+    assert.equal(toProvider.status, 200, JSON.stringify(toProvider.body))
+    assert.equal(toProvider.body.data.role, 'provider')
+    assert.equal(toProvider.body.data.provider.is_verified, false)
+    const stale = await request('/providers/coverage?address=x&latitude=0&longitude=0', 'GET', undefined, extraToken)
+    assert.equal(stale.status, 401)
+    assert.equal(stale.body.code, 'session_outdated')
+    // Profissional sem telefone é aceito; voltar a tutor sem telefone, não.
+    assert.equal((await patch(extra, { phone_number: null, reason })).status, 200)
+    assert.equal((await patch(extra, { role: 'customer', reason })).status, 422)
+    assert.equal((await patch(extra, { role: 'customer', phone_number: '+5551912340000', reason })).status, 200)
+    assert.equal((await pool.query('SELECT is_verified FROM providers WHERE user_id = $1', [extra])).rows[0].is_verified, false)
+
+    // Com atendimento em aberto, o papel não muda (o tutor e o profissional do seed têm um).
+    const blocked = await patch(ids.professional, { role: 'customer', phone_number: '+5551912345678', reason })
+    assert.equal(blocked.status, 409)
+    assert.equal((await pool.query('SELECT role FROM users WHERE id = $1', [ids.professional])).rows[0].role, 'provider')
+    assert.equal((await patch(ids.tutor, { role: 'provider', reason })).status, 409)
+
+    const trail = await auditRows(extra)
+    const updates = trail.filter(row => row.action === 'user.account.update')
+    assert.equal(updates.length, 4)
+    assert.equal(updates.every(row => row.actor_id === ids.admin && row.reason === reason), true)
+    assert.deepEqual(updates[0].changes.name, { from: 'Rafa Tutor', to: 'Rafaela Souza' })
+    assert.deepEqual(updates[1].changes.role, { from: 'customer', to: 'provider' })
+    assert.equal(updates[1].changes.provider_created, true)
+    assert.equal(updates[3].changes.provider_unverified, true)
+})

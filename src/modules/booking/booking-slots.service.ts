@@ -5,7 +5,7 @@ import { lockProviderAgenda } from '../provider/agenda.service'
 import { readWeeklySlots, resolveTravel } from '../provider/weekly-availability.service'
 import { totalPrice } from '../provider/travel-fee'
 import { saoPauloParts } from '../provider/weekly-availability.slots'
-import { findProviderServiceById } from '../provider/provider.service'
+import { findProviderServiceById, isProviderVerified, PROVIDER_NOT_VERIFIED_MESSAGE } from '../provider/provider.service'
 import { isPetPhotoRequired } from '../../config/runtime.config'
 import { findPetForOwner, petHasPhoto } from '../pet/pet.service'
 
@@ -30,6 +30,11 @@ export const prepareBookingSlots = async (ownerId: string, input: BookingSlotInp
     const offerRef = await findProviderServiceById(input.provider_service_id, client)
     if (!offerRef) throw new AppError('Serviço do groomer não encontrado', 404)
     await lockProviderAgenda(offerRef.provider_id, client)
+    // 076: profissional sem aprovação da equipe não recebe pedidos novos. Reagendar um atendimento
+    // já marcado (exclude_booking_id) continua possível.
+    if (!input.exclude_booking_id && !await isProviderVerified(offerRef.provider_id, client)) {
+        throw new AppError(PROVIDER_NOT_VERIFIED_MESSAGE, 422)
+    }
     const pet = await findPetForOwner(input.pet_id, ownerId, client, true)
     if (!pet) throw new AppError('Pet não encontrado', 404)
     // Reagendar um atendimento já marcado não pode exigir que o groomer complete o pet.
