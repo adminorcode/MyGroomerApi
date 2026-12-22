@@ -156,7 +156,7 @@ export const createBookingForCustomer = async (actor: BookingActor, body: Create
     }
 
     const customer = customerCoordinates({ customer_latitude, customer_longitude })
-    const place = await locateBookingPlace(provider_service_id, customer)
+    const place = await locateBookingPlace({ providerServiceId: provider_service_id, petId: pet_id, customerId: actor.id }, customer)
 
     return withTransaction(async client => {
         const offerRef = await findProviderServiceById(provider_service_id, client)

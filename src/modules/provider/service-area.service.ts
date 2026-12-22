@@ -83,19 +83,37 @@ const statusOf = (row: AreaRow, customer: Coordinates, place: Place): AreaStatus
 export const listProvidersServing = async (customer: Coordinates, locate: () => Promise<Place>): Promise<string[]> => {
     const { rows } = await execute<AreaRow>(undefined, sql`
         ${selectAreas}
+        INNER JOIN users ON users.id = ${providers.user_id}
         WHERE ${providers.base_latitude} IS NOT NULL AND ${providers.base_longitude} IS NOT NULL
+          -- Quem a busca não mostra (065, 076, sem oferta) também não gasta consulta ao mapa.
+          AND ${providers.is_verified} IS TRUE
+          AND users.suspended_at IS NULL
+          AND EXISTS (
+              SELECT 1 FROM ${providerServices}
+              WHERE ${providerServices.provider_id} = ${providers.id} AND ${providerServices.is_active}
+          )
     `)
     const place = rows.some(row => row.areas.length > 0) ? await locate() : UNKNOWN_PLACE
     return rows.filter(row => statusOf(row, customer, place) === 'inside').map(row => row.id)
 }
 
-/** Roda antes da transação do pedido: a chamada externa não pode segurar a trava da agenda. */
-export const locateBookingPlace = async (providerServiceId: string, customer: Coordinates | null): Promise<Place> => {
+/**
+ * Roda antes da transação do pedido: a chamada externa não pode segurar a trava da agenda.
+ * Pet de outro tutor, oferta inativa ou profissional não aprovado serão recusados depois, então não consultam o mapa.
+ */
+export const locateBookingPlace = async (
+    request: { providerServiceId: string, petId: string, customerId: string },
+    customer: Coordinates | null,
+): Promise<Place> => {
     if (!customer) return UNKNOWN_PLACE
     const listed = await execute(undefined, sql`
         SELECT 1 FROM ${providerServiceAreas} a
         JOIN ${providerServices} ON ${providerServices.provider_id} = a.provider_id
-        WHERE ${providerServices.id} = ${providerServiceId}
+        JOIN ${providers} ON ${providers.id} = a.provider_id
+        JOIN pets ON pets.id = ${request.petId} AND pets.owner_id = ${request.customerId}
+        WHERE ${providerServices.id} = ${request.providerServiceId}
+          AND ${providerServices.is_active}
+          AND ${providers.is_verified} IS TRUE
         LIMIT 1
     `)
     return listed.rowCount ? locatePlace(customer.latitude, customer.longitude) : UNKNOWN_PLACE

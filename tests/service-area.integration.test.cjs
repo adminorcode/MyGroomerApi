@@ -278,6 +278,39 @@ test('AC-08 and AC-12: geocoder failures, postal code and saved place', async ()
         await writeServiceLocation(ids.provider, { ...input, latitude: -11.4444 })
         assert.deepEqual(await base(), { base_district: null, base_city: null, base_state: null })
         assert.deepEqual(await readServiceAreas(ids.provider), areas)
+
+        // Só quem aparece na busca, e só pedido que pode ser aceito, consulta o mapa.
+        const { listProvidersServing, locateBookingPlace } = require('../dist/modules/provider/service-area.service')
+        await writeServiceLocation(ids.provider, { ...input, areas: [area('district', 'include', 'Bairro X')] })
+        const others = (await pool.query(`SELECT 1 FROM provider_service_areas a JOIN providers p ON p.id = a.provider_id JOIN users u ON u.id = p.user_id
+            WHERE p.id <> $1 AND p.is_verified AND u.suspended_at IS NULL AND EXISTS (SELECT 1 FROM provider_services s WHERE s.provider_id = p.id AND s.is_active) LIMIT 1`, [ids.provider])).rowCount
+        const searchCalls = async () => {
+            let located = 0
+            const served = await listProvidersServing(spot, async () => { located += 1; return place })
+            return { located, served: served.includes(ids.provider) }
+        }
+        const order = { providerServiceId: ids.offer, petId: ids.pet, customerId: ids.tutor }
+        const orderCalls = async (request, latitude) => {
+            let located = 0
+            global.fetch = async () => { located += 1; throw new Error('offline') }
+            assert.deepEqual(await locateBookingPlace(request, { latitude, longitude: -51.7777 }), unknown)
+            return located
+        }
+        assert.deepEqual(await searchCalls(), { located: 1, served: true })
+        assert.equal(await orderCalls(order, -11.5), 1)
+        assert.equal(await orderCalls({ ...order, petId: randomUUID() }, -11.6), 0, 'unknown pet')
+        assert.equal(await orderCalls({ ...order, customerId: ids.professional }, -11.7), 0, 'pet of someone else')
+        const hidden = [
+            ['UPDATE providers SET is_verified = false WHERE id = $1', 'UPDATE providers SET is_verified = true WHERE id = $1', ids.provider],
+            ['UPDATE provider_services SET is_active = false WHERE id = $1', 'UPDATE provider_services SET is_active = true WHERE id = $1', ids.offer],
+            ["UPDATE users SET suspended_at = NOW(), suspension_reason = 'Fixture 038' WHERE id = $1", 'UPDATE users SET suspended_at = NULL, suspension_reason = NULL WHERE id = $1', ids.professional],
+        ]
+        for (const [index, [hide, restore, id]] of hidden.entries()) {
+            await pool.query(hide, [id])
+            assert.deepEqual(await searchCalls(), { located: others, served: false }, hide)
+            if (index < 2) assert.equal(await orderCalls(order, -11.8 - index / 10), 0, hide)
+            await pool.query(restore, [id])
+        }
     } finally {
         global.fetch = realFetch
         await getPool().end()
