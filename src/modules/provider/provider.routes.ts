@@ -14,6 +14,7 @@ import {
     getProviderMenu,
     getServiceLocation,
     autocompleteServiceLocation, reverseServiceLocation,
+    suggestServiceAreas,
     lookupServicePostalCode,
     mapTiles,
     previewServiceLocation,
@@ -25,7 +26,7 @@ import {
     addManualAppointment,
 } from "./provider.controller";
 import { validate, validateQuery } from "../../shared/http/validate.middleware";
-import { addProviderServiceSchema, addressAutocompleteSchema, coverageSearchSchema, manualAppointmentSchema, providerServiceIdSchema, registerProviderSchema, reverseGeocodeSchema, saveMenuSchema, saveServiceLocationSchema, saveWeeklyAvailabilitySchema, serviceLocationPreviewSchema, servicePostalCodeSchema, updateProviderServiceSchema, weeklySlotsQuerySchema } from "./provider.schemas";
+import { addProviderServiceSchema, addressAutocompleteSchema, areaSuggestionsSchema, coverageSearchSchema, manualAppointmentSchema, providerServiceIdSchema, registerProviderSchema, reverseGeocodeSchema, saveMenuSchema, saveServiceLocationSchema, saveWeeklyAvailabilitySchema, serviceLocationPreviewSchema, servicePostalCodeSchema, updateProviderServiceSchema, weeklySlotsQuerySchema } from "./provider.schemas";
 import { getRegistration, putRegistration } from './registration.controller';
 import { saveRegistrationSchema } from './registration.schemas';
 import { deleteGalleryPhoto, deletePublicPhoto, getGalleryPhoto, getOwnPublicProfile, getPublicPhoto, postGalleryPhoto, putPublicDescription, putPublicPhoto, requireProvider } from './public-profile.controller';
@@ -65,6 +66,8 @@ router.get('/earnings', authenticate, getProviderEarnings)
 router.get('/menu', authenticate, getProviderMenu)
 
 router.put('/menu', authenticate, validate(saveMenuSchema), saveProviderMenu)
+
+router.get('/area-suggestions', authenticate, validateQuery(areaSuggestionsSchema), suggestServiceAreas)
 
 router.get('/service-location/autocomplete', authenticate, validateQuery(addressAutocompleteSchema), autocompleteServiceLocation)
 

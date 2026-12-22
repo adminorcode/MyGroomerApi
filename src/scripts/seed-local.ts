@@ -97,6 +97,12 @@ export const seedLocal = async () => {
             attendance_rules = COALESCE(NULLIF(btrim(${providers.attendance_rules}), ''), 'Atendimento em domicílio. O tutor precisa estar presente durante o serviço.')
             WHERE ${providers.id} = ${id(3)}
         `)
+        // Lugar público da base (plano 038), só enquanto o ponto ainda é o de demonstração.
+        await execute(client, sql`
+            UPDATE ${providers} SET base_district = 'Cerqueira César', base_city = 'São Paulo', base_state = 'SP'
+            WHERE ${providers.id} = ${id(3)} AND ${providers.base_city} IS NULL
+                AND ${providers.base_latitude} = -23.561414 AND ${providers.base_longitude} = -46.655881
+        `)
         await execute(client, sql`
             INSERT INTO ${providerWeekdays}(provider_id, weekday, start_minute, end_minute)
             VALUES (${id(3)}, 0, 540, 1080)

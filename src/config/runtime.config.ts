@@ -38,10 +38,13 @@ export const validateRuntime = (): void => {
     if (!isLocalTestMode() && !/^https?:\/\//i.test(process.env.CLIENT_URL?.trim() ?? '')) {
         throw new Error('CLIENT_URL must be an http(s) URL outside local test mode')
     }
-    if (!isLocalTestMode() && !isGoogleAuthEnabled()) {
-        throw new Error('Configure Google OAuth or enable LOCAL_TEST_MODE for local development')
+    if (!isLocalTestMode() && !isGoogleAuthEnabled() && !isGoogleAuthOptional()) {
+        throw new Error('Configure Google OAuth, set GOOGLE_AUTH_OPTIONAL=true or enable LOCAL_TEST_MODE for local development')
     }
 }
+
+/** Homologação sem client OAuth: a API sobe e o login fica só por e-mail e senha. */
+export const isGoogleAuthOptional = (): boolean => process.env.GOOGLE_AUTH_OPTIONAL === 'true'
 
 const localHosts = ['localhost', '127.0.0.1', '[::1]']
 const localDatabaseNames = new Set(['mygroomer_dev', 'mygroomer_e2e'])

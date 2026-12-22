@@ -62,7 +62,7 @@ export type AdminUserDetail = {
         verification_status: VerificationStatus
         professional_types: string[]
         services: { id: string, name: string, price: number | null, is_active: boolean }[]
-        area: { base_address: string | null, radius_km: number | null }
+        area: { base_address: string | null, radius_enabled: boolean, radius_km: number | null }
         routine: RoutineDay[]
     } | null
     booking_counts: Record<string, number>
@@ -204,8 +204,8 @@ export const getAdminUserDetail = async (userId: string): Promise<AdminUserDetai
     let pets: AdminUserDetail['pets'] = null
 
     if (row.role === 'provider') {
-        const found = await execute<{ id: string, is_verified: boolean | null, base_address: string | null, radius_km: string | null, latest_status: string | null }>(undefined, sql`
-            SELECT p.id, p.is_verified, p.base_address, p.radius_km, lr.status AS latest_status
+        const found = await execute<{ id: string, is_verified: boolean | null, base_address: string | null, radius_enabled: boolean, radius_km: string | null, latest_status: string | null }>(undefined, sql`
+            SELECT p.id, p.is_verified, p.base_address, p.radius_enabled, p.radius_km, lr.status AS latest_status
             FROM providers p
             ${latestRequestJoin}
             WHERE p.user_id = ${userId}
@@ -245,7 +245,7 @@ export const getAdminUserDetail = async (userId: string): Promise<AdminUserDetai
                     price: service.price === null ? null : Number(service.price),
                     is_active: service.is_active,
                 })),
-                area: { base_address: p.base_address, radius_km: p.radius_km === null ? null : Number(p.radius_km) },
+                area: { base_address: p.base_address, radius_enabled: p.radius_enabled, radius_km: p.radius_km === null ? null : Number(p.radius_km) },
                 routine: routine.rows,
             }
         }

@@ -7,6 +7,7 @@ import { PublicProfile, PublicProfileArea } from './provider.types'
 import { MAX_GALLERY_PHOTOS, PublicDescriptionInput, PublicPhotoInput } from './public-profile.schemas'
 import { providerGalleryPhotos, providerServices, providerWeekdays, providers } from './provider.table'
 import { publicTravelFee } from './travel-fee'
+import { readServiceAreas } from './service-area.service'
 
 const radii = new Set([3, 5, 8, 10])
 
@@ -27,8 +28,10 @@ export const presentPublicProfile = async (providerId: string): Promise<PublicPr
             ${providers.user_id} AS user_id,
             ${providers.is_verified} AS is_verified,
             ${providers.attendance_rules} AS attendance_rules,
-            ${providers.base_address} AS base_address,
-            ${providers.radius_km} AS radius_km,
+            ${providers.base_district} AS base_district,
+            ${providers.base_city} AS base_city,
+            ${providers.base_state} AS base_state,
+            CASE WHEN ${providers.radius_enabled} THEN ${providers.radius_km} END AS radius_km,
             ${providers.travel_fee_mode} AS travel_fee_mode,
             ${providers.travel_fee_fixed} AS travel_fee_fixed,
             ${providers.travel_fee_per_km} AS travel_fee_per_km,
@@ -80,7 +83,10 @@ export const presentPublicProfile = async (providerId: string): Promise<PublicPr
     `)
 
     const radius = asRadius(row.radius_km)
-    const address = typeof row.base_address === 'string' ? row.base_address.trim() : ''
+    // Plano 038: os bairros excluídos param aqui; nenhuma resposta pública os revela.
+    const included = (await readServiceAreas(providerId))
+        .filter(item => item.mode === 'include')
+        .map(({ kind, name, city, state }) => ({ kind, name, city, state }))
 
     return {
         provider_id: row.id as string,
@@ -92,7 +98,13 @@ export const presentPublicProfile = async (providerId: string): Promise<PublicPr
         average_rating: Number(row.average_rating) || 0,
         review_count: Number(row.review_count) || 0,
         attendance_rules: rulesOf(row.attendance_rules),
-        area: radius != null && address.length > 0 ? { radius_km: radius, address } : null,
+        area: radius != null || included.length > 0 ? {
+            radius_km: radius,
+            district: (row.base_district as string | null) ?? null,
+            city: (row.base_city as string | null) ?? null,
+            state: (row.base_state as string | null) ?? null,
+            included,
+        } : null,
         travel_fee: publicTravelFee({
             travel_fee_mode: row.travel_fee_mode,
             travel_fee_fixed: row.travel_fee_fixed,

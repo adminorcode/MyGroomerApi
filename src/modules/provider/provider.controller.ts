@@ -18,8 +18,10 @@ import { SaveMenuOffer } from "./provider.schemas"
 import { listProviderPayouts } from '../payout/payout.service'
 import { hasBookingsForProviderService } from '../booking/booking.service'
 import { withTransaction } from '../../shared/db/transaction'
-import { autocompleteAddress, inBrazil, locateBaseAddress, locateSearchAddress, lookupPostalAddress, reverseAddress } from "./base-geocoder"
-import { CoverageSearchQuery, ManualAppointmentInput, SaveServiceLocationInput, SaveWeeklyAvailabilityInput, ServiceLocationPreviewQuery, WeeklySlotsQuery } from "./provider.schemas"
+import { autocompleteAddress, inBrazil, locateBaseAddress, locateSearchAddress, lookupPostalAddress, reverseAddress, suggestAreas } from "./base-geocoder"
+import { locatePlace, locateTypedPlace } from "./place.service"
+import { listProvidersServing } from "./service-area.service"
+import { AreaSuggestionsQuery, CoverageSearchQuery, ManualAppointmentInput, SaveServiceLocationInput, SaveWeeklyAvailabilityInput, ServiceLocationPreviewQuery, WeeklySlotsQuery } from "./provider.schemas"
 import { readServiceLocation, writeServiceLocation } from "./service-location.service"
 import { createManualAppointment, readOpenDates, readWeeklyAvailability, readWeeklySlots, writeWeeklyAvailability } from "./weekly-availability.service"
 import { QueryType } from "../../types/pagination.types"
@@ -148,7 +150,8 @@ export const searchCoverage = async (req: Request, res: Response) => {
     const query = req.query as unknown as CoverageSearchQuery
     const latitude = query.latitude
     const longitude = query.longitude
-    const resolved = latitude === undefined || longitude === undefined
+    const typed = latitude === undefined || longitude === undefined
+    const resolved = typed
         ? await locateSearchAddress(query.address)
         : { latitude, longitude, label: query.address }
 
@@ -157,7 +160,11 @@ export const searchCoverage = async (req: Request, res: Response) => {
     }
 
     if (!req.user) throw new AppError('Não autorizado', 401)
+    const providerIds = await listProvidersServing(resolved, () => typed
+        ? locateTypedPlace(query.address, resolved.latitude, resolved.longitude)
+        : locatePlace(resolved.latitude, resolved.longitude))
     const rows = await fetchProvidersByCoverage({
+        providerIds,
         latitude: resolved.latitude,
         longitude: resolved.longitude,
         customerId: req.user.id,
@@ -360,6 +367,13 @@ export const autocompleteServiceLocation = async (req: Request, res: Response) =
     const text = (req.query as { text?: string }).text ?? ''
     const suggestions = await autocompleteAddress(text)
     res.status(200).json({ success: true, data: suggestions })
+}
+
+export const suggestServiceAreas = async (req: Request, res: Response) => {
+    await requireProvider(req)
+    const { q, latitude, longitude } = req.query as unknown as AreaSuggestionsQuery
+    const near = latitude != null && longitude != null ? { latitude, longitude } : undefined
+    res.status(200).json({ success: true, data: await suggestAreas(q, near) })
 }
 
 export const reverseServiceLocation = async (req: Request, res: Response) => {

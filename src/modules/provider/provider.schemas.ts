@@ -1,5 +1,6 @@
 import {z} from 'zod'
 import { MomoProvider, PayoutMethod } from './provider.types'
+import { MAX_AREA_ITEMS, STATE_CODES, placeKey } from './service-area'
 
 export const registerProviderSchema = z.object({
     payout_method: z.enum(Object.values(PayoutMethod) as [string, ...string[]]),
@@ -156,16 +157,51 @@ export const serviceLocationPreviewSchema = z.object({
     postal_code: postalCodeSchema,
 }).strict()
 
+const areaName = (missing: string) => z.string({ error: missing }).trim().max(100, 'O nome deve ter no máximo 100 caracteres')
+    .refine(value => placeKey(value).length > 0, missing)
+
+const serviceAreaSchema = z.object({
+    kind: z.enum(['city', 'district'], { error: 'Escolha um bairro ou uma cidade' }),
+    mode: z.enum(['include', 'exclude'], { error: 'Informe se o item entra ou sai da área' }),
+    name: areaName('Informe o nome do bairro ou da cidade'),
+    city: areaName('Informe a cidade'),
+    state: z.enum(STATE_CODES as [string, ...string[]], { error: 'UF inválida' }),
+}).strict().superRefine((item, ctx) => {
+    if (item.kind !== 'city') return
+    if (item.mode === 'exclude') {
+        ctx.addIssue({ code: 'custom', path: ['mode'], message: 'Só um bairro pode ser excluído' })
+    }
+    if (placeKey(item.name) !== placeKey(item.city)) {
+        ctx.addIssue({ code: 'custom', path: ['name'], message: 'O nome da cidade não confere' })
+    }
+})
+
+const optionalCoordinate = (limit: number) => z.preprocess(blankToUndefined, z.coerce.number().min(-limit).max(limit).optional())
+
+export const areaSuggestionsSchema = z.object({
+    q: z.string({ error: 'Informe o bairro ou a cidade' }).trim().min(3, 'Informe pelo menos 3 caracteres').max(100, 'A busca deve ter no máximo 100 caracteres'),
+    // Ponto da base, para trazer primeiro os lugares próximos.
+    latitude: optionalCoordinate(90),
+    longitude: optionalCoordinate(180),
+}).strict()
+
+export type AreaSuggestionsQuery = z.infer<typeof areaSuggestionsSchema>
+
 export const saveServiceLocationSchema = z.object({
     address: z.string({ error: 'Informe o endereço-base' }).trim().min(3, 'Informe o endereço-base').max(200, 'O endereço deve ter no máximo 200 caracteres'),
-    postal_code: z.union([z.null(), postalCodeSchema]).optional(),
+    postal_code: postalCodeSchema,
     latitude: z.number().min(-90).max(90).optional(),
     longitude: z.number().min(-180).max(180).optional(),
     complement: z.preprocess(
         emptyToNull,
         z.string().max(120, 'O complemento deve ter no máximo 120 caracteres').nullable().optional(),
     ),
-    radius_km: z.union([z.literal(3), z.literal(5), z.literal(8), z.literal(10)], { error: 'Escolha um raio de 3, 5, 8 ou 10 km' }),
+    // Ausente (app anterior ao plano 038) mantém o valor gravado, como a lista.
+    radius_enabled: z.boolean({ error: 'Informe se o raio está ligado' }).optional(),
+    // Com o raio desligado, ausente ou nulo mantém o último raio gravado.
+    radius_km: z.union([z.null(), z.literal(3), z.literal(5), z.literal(8), z.literal(10)], { error: 'Escolha um raio de 3, 5, 8 ou 10 km' }).optional(),
+    // Lista completa: substitui a anterior. Ausente mantém a gravada.
+    areas: z.array(serviceAreaSchema).max(MAX_AREA_ITEMS, `A lista aceita no máximo ${MAX_AREA_ITEMS} itens`).optional(),
     travel_fee_mode: z.enum(['included', 'fixed', 'per_km'], { error: 'Escolha a taxa de deslocamento' }),
     travel_fee_fixed: z.number().positive('Informe o valor fixo').max(100000, 'O valor fixo deve ser de no máximo 100000').nullable().optional(),
     travel_fee_per_km: z.number().positive('Informe o valor por quilômetro').max(100000, 'O valor por quilômetro deve ser de no máximo 100000').nullable().optional(),
@@ -175,8 +211,20 @@ export const saveServiceLocationSchema = z.object({
     if (hasLatitude !== hasLongitude) {
         ctx.addIssue({ code: 'custom', path: ['latitude'], message: 'Informe latitude e longitude juntas' })
     }
-    if (!hasLatitude && !data.postal_code) {
-        ctx.addIssue({ code: 'custom', path: ['postal_code'], message: 'Informe o endereço ou o CEP' })
+    if (data.radius_enabled === undefined && data.areas) {
+        ctx.addIssue({ code: 'custom', path: ['radius_enabled'], message: 'Informe se o raio está ligado' })
+    }
+    if (data.radius_enabled !== false && data.radius_km == null) {
+        ctx.addIssue({ code: 'custom', path: ['radius_km'], message: 'Escolha um raio de 3, 5, 8 ou 10 km' })
+    }
+    const areas = data.areas ?? []
+    if (data.radius_enabled === false && !areas.some(item => item.mode === 'include')) {
+        ctx.addIssue({ code: 'custom', path: ['areas'], message: 'Sem o raio, inclua ao menos uma cidade ou um bairro' })
+    }
+    const districtKey = (item: typeof areas[number]) => [placeKey(item.name), placeKey(item.city), item.state].join('|')
+    const included = new Set(areas.filter(item => item.kind === 'district' && item.mode === 'include').map(districtKey))
+    if (areas.some(item => item.kind === 'district' && item.mode === 'exclude' && included.has(districtKey(item)))) {
+        ctx.addIssue({ code: 'custom', path: ['areas'], message: 'O mesmo bairro não pode ser incluído e excluído' })
     }
     // Plano 059: cada modalidade aceita só o próprio valor.
     const fields = [

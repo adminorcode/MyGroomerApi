@@ -1,3 +1,5 @@
+import type { AreaStatus } from '../provider/service-area'
+
 export enum BookingStatus {
     PENDING_PAYMENT = 'pending_payment',
     PENDING_CONFIRMATION = 'pending_confirmation',
@@ -63,6 +65,7 @@ export type CreateBookingInput = {
     travel_fee_amount?: number | null
     travel_fee_per_km?: number | null
     travel_round_trip_km?: number | null
+    area_status?: AreaStatus | null
 }
 
 export type UpdateBookingStatus = {

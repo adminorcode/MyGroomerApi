@@ -6,7 +6,8 @@ import { CANCELLATION_FEE_RATE } from '../../constants'
 import { getPaymentGateway } from '../../integrations/payments/payment-gateway'
 import { findProviderServiceById, findProviderUserId } from '../provider/provider.service'
 import { lockProviderAgenda } from '../provider/agenda.service'
-import { BookingSlotInput, listBookingSlots, prepareBookingSlots, revalidateBookingSlot } from './booking-slots.service'
+import { locateBookingPlace, readAreaStatus } from '../provider/service-area.service'
+import { BookingSlotInput, customerCoordinates, listBookingSlots, prepareBookingSlots, revalidateBookingSlot } from './booking-slots.service'
 import { canStillConflict, readBookingScheduleWarnings } from '../provider/schedule-warnings.service'
 import { AppError } from '../../shared/errors'
 import { databaseError } from '../../shared/db/drizzle'
@@ -26,6 +27,7 @@ import {
     lockBookingStatus,
     moveBookingToPendingConfirmation,
     providerServiceHasBookings,
+    readBookingAreaStatus,
     updateBookingStatus,
     updateBookingSchedule,
 } from './booking.repo'
@@ -153,6 +155,9 @@ export const createBookingForCustomer = async (actor: BookingActor, body: Create
         throw new AppError('Informe o pet, o serviço, a data e o local do atendimento', 400)
     }
 
+    const customer = customerCoordinates({ customer_latitude, customer_longitude })
+    const place = await locateBookingPlace({ providerServiceId: provider_service_id, petId: pet_id, customerId: actor.id }, customer)
+
     return withTransaction(async client => {
         const offerRef = await findProviderServiceById(provider_service_id, client)
         if (!offerRef) throw new AppError('Serviço do groomer não encontrado', 404)
@@ -185,6 +190,8 @@ export const createBookingForCustomer = async (actor: BookingActor, body: Create
             travel_fee_amount: prepared.travel_fee?.amount ?? null,
             travel_fee_per_km: prepared.travel_fee?.per_km ?? null,
             travel_round_trip_km: prepared.travel_fee?.round_trip_km ?? null,
+            // Plano 038: fora da área é permitido; a situação fica gravada para o aviso do profissional.
+            area_status: await readAreaStatus(offerRef.provider_id, customer, place, client),
         }
 
         try {
@@ -216,8 +223,11 @@ export const getAuthorizedBooking = async (actor: BookingActor | undefined, book
 /** Detalhe do agendamento. Plano 036: o profissional vê avisos de possível conflito enquanto houver chance. */
 export const getBookingDetailForActor = async (actor: BookingActor | undefined, bookingId: string | undefined) => {
     const booking = await getAuthorizedBooking(actor, bookingId)
-    if (booking.customer_id === actor?.id || !canStillConflict(booking)) return booking
-    return { ...booking, schedule_warnings: await readBookingScheduleWarnings(booking) }
+    if (booking.customer_id === actor?.id) return booking
+    // Plano 038: a situação da área também é só do profissional.
+    const detail = { ...booking, area_status: await readBookingAreaStatus(booking.id) }
+    if (!canStillConflict(booking)) return detail
+    return { ...detail, schedule_warnings: await readBookingScheduleWarnings(booking) }
 }
 
 export const listBookingsForActor = async (actor: BookingActor, query: BookingListQuery) => {
