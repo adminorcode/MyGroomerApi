@@ -381,7 +381,7 @@ export const listBookingSlotsForActor = async (
             exclude_booking_id: booking.id,
             customer_latitude: booking.customer_latitude,
             customer_longitude: booking.customer_longitude,
-        }, client))
+        }, client, booking))
     }
     if (actor.role !== Role.CUSTOMER) throw new AppError('Só o tutor consulta horários desta forma', 403)
     return listBookingSlots(actor.id, query)
@@ -430,7 +430,7 @@ export const rescheduleBookingForProvider = async (
             exclude_booking_id: bookingId,
             customer_latitude: booking.customer_latitude,
             customer_longitude: booking.customer_longitude,
-        }, client)
+        }, client, booking)
 
         const updated = await updateBookingSchedule(
             bookingId,

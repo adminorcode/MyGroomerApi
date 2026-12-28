@@ -272,6 +272,11 @@ test('AC-03: detalhe com pet, endereço, valores, histórico de status e avalia�
     assert.deepEqual(data.pet, { id: ids.pet, name: 'Josefino', species: 'dog', breed: 'SRD', size: 'small', age_years: 4, weight_kg: 8.5 })
     assert.equal(data.price, 95.5)
     assert.equal(data.duration_minutes, 60)
+    // Plano 074: gato não tem porte, e o app já instalado quebra com nulo.
+    await pool.query("UPDATE pets SET species = 'cat', size = NULL WHERE id = $1", [ids.pet])
+    const cat = (await asAdmin(`/admin/bookings/${bookings.b1.id}`)).body.data.pet
+    await pool.query("UPDATE pets SET species = 'dog', size = 'small' WHERE id = $1", [ids.pet])
+    assert.deepEqual([cat.species, cat.size], ['cat', ''])
     assert.equal(data.travel_minutes, 20)
     assert.equal(data.payments.length, 1)
     assert.equal(data.payments[0].amount, 95.5)

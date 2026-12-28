@@ -77,7 +77,7 @@ before(async () => {
             VALUES ($1,$2,$3,'dog','SRD',$4,2,8.5,$5)`, [ids[size], ids.tutor, `Pet ${size}`, size, 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'])
     }
     await pool.query(`INSERT INTO pets(id, owner_id, name, species, breed, size, age_years, weight_kg, photo_url)
-        VALUES ($1,$2,'Pet alheio','cat','SRD','small',3,4.2,$3)`, [ids.foreignPet, ids.professional, 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'])
+        VALUES ($1,$2,'Pet alheio','cat','SRD',NULL,3,4.2,$3)`, [ids.foreignPet, ids.professional, 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'])
     const tutor = await request('/auth/login', 'POST', { email: emails.tutor, password: 'admin' }, null)
     const professional = await request('/auth/login', 'POST', { email: emails.professional, password: 'admin' }, null)
     assert.equal(tutor.status, 200)

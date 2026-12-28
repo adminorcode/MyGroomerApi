@@ -48,6 +48,7 @@ const payloadOf = offer => ({
     professional_type_id: offer.professional_type_id,
     description: offer.description,
     is_active: offer.is_active,
+    species: offer.species,
     prices: offer.prices,
     durations_minutes: offer.durations_minutes,
 })
@@ -164,6 +165,7 @@ test('provider menu keeps size, type and active state visible only when publishe
         professional_type_id: groomerType.id,
         description: 'Hidratação da pelagem',
         is_active: true,
+        species: ['dog'],
         prices: { small: 70, medium: 90, large: 120 },
         durations_minutes: { small: 30, medium: 45, large: 60 },
     }

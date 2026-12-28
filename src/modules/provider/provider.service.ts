@@ -3,13 +3,14 @@ import { PoolClient } from 'pg'
 import { logger } from '../../config/logger.config'
 import { CACHE_KEYS, CACHE_TTL } from '../../constants'
 import { QueryType } from '../../types/pagination.types'
-import { CoverageSearchRow, CreateProvider, CreateProviderService, Provider, ProviderService, PublicProfile } from './provider.types'
+import { CoverageSearchRow, CreateProvider, CreateProviderService, Provider, ProviderService, PublicProfile, ServiceSpecies } from './provider.types'
 import { presentPublicProfile } from './public-profile.service'
 import { AppError } from '../../shared/errors'
 import { deleteCache, getCache, setCache } from '../../shared/cache/cache'
 import { col, execute, sql } from '../../shared/db/drizzle'
 import { customerFavoriteProviders } from '../customer-favorite/customer-favorite.table'
 import { providerServices, providers } from './provider.table'
+import { speciesPriceSql } from './species-price'
 import { professionalTypes, providerProfessionalTypes } from '../professional-type/professional-type.table'
 
 export const insertProvider = async (provider_input: CreateProvider, client?: PoolClient): Promise<Provider | null> => {
@@ -90,11 +91,12 @@ export const deleteProvider = async (provider_id: string): Promise<boolean> => {
 
 export const insertProviderService = async (
     provider_id: string,
-    provider_service: Omit<CreateProviderService, 'provider_id'>,
+    provider_service: Omit<CreateProviderService, 'provider_id'> & { species: ServiceSpecies[] },
 ): Promise<ProviderService | null> => {
+    // Nasce inativo: esta rota não recebe preço e duração por espécie, que o cardápio exige para ativar.
     const result = await execute<ProviderService>(undefined, sql`
-        INSERT INTO ${providerServices} (provider_id, service_id, price)
-        VALUES (${provider_id}, ${provider_service.service_id}, ${provider_service.price})
+        INSERT INTO ${providerServices} (provider_id, service_id, price, species, is_active)
+        VALUES (${provider_id}, ${provider_service.service_id}, ${provider_service.price}, ${sql.param(provider_service.species)}::text[], false)
         RETURNING *
     `)
     await deleteCache(CACHE_KEYS.SERVICE_PROVIDERS(provider_service.service_id))
@@ -255,8 +257,10 @@ export const fetchProvidersByCoverage = async (input: {
     providerIds: string[]
     serviceId?: string
     categoryId?: string
+    species?: ServiceSpecies
     text?: string
 }): Promise<CoverageSearchRow[]> => {
+    const offerPrice = input.species ? speciesPriceSql[input.species] : sql`${providerServices.price}`
     const pattern = input.text ? `%${escapeLike(input.text)}%` : null
     const result = await execute<CoverageSearchRow>(undefined, sql`
         WITH located AS (
@@ -313,7 +317,8 @@ export const fetchProvidersByCoverage = async (input: {
                 ${providerServices.id} AS offer_id,
                 ${providerServices.service_id} AS service_id,
                 COALESCE(services.name, ${providerServices.custom_name}) AS service_name,
-                ${providerServices.price} AS price
+                ${providerServices.species} AS species,
+                ${offerPrice} AS price
             FROM nearby
             INNER JOIN ${providerServices} ON ${providerServices.provider_id} = nearby.id
             LEFT JOIN services ON ${providerServices.service_id} = services.id
@@ -325,6 +330,7 @@ export const fetchProvidersByCoverage = async (input: {
                     OR services.category_id = ${input.categoryId ?? null}::uuid
                     OR ${providerServices.category_id} = ${input.categoryId ?? null}::uuid
                 )
+                AND (${input.species ?? null}::text IS NULL OR ${input.species ?? null}::text = ANY(${providerServices.species}))
         ),
         groomers AS (
             SELECT nearby.*
@@ -365,7 +371,8 @@ export const fetchProvidersByCoverage = async (input: {
                     'id', offers.offer_id,
                     'service_id', offers.service_id,
                     'service_name', offers.service_name,
-                    'price', offers.price::float
+                    'price', offers.price::float,
+                    'species', offers.species
                 ) ORDER BY lower(offers.service_name), offers.service_name, offers.offer_id)
                 FROM offers
                 WHERE offers.provider_id = groomers.id

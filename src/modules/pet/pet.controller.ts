@@ -24,7 +24,7 @@ const toInput = (body: SavePetSchema): SavePetInput => ({
     name: body.name,
     species: body.species,
     breed: body.breed,
-    size: body.size,
+    size: body.species === 'cat' ? null : body.size ?? null,
     age_years: body.age_years,
     weight_kg: body.weight_kg,
     photo: body.photo ? { mime_type: body.photo.mime_type, bytes: Buffer.from(body.photo.base64, 'base64') } : null,

@@ -9,8 +9,10 @@ import { findServiceCategoryId } from '../catalog/service.service'
 import { findProviderTypeLink } from '../professional-type/professional-type.service'
 import { SaveMenuOffer } from './provider.schemas'
 import { providerServices, providers } from './provider.table'
+import { ServiceSpecies } from './provider.types'
 
 const COMPLETE = 'Complete a descrição, o preço e a duração de cada porte antes de continuar.'
+const COMPLETE_CAT = 'Complete a descrição, o preço e a duração para gato antes de continuar.'
 const NEED_TYPE = 'Escolha o tipo de cada serviço ativo antes de continuar.'
 const TYPE_NOT_CHOSEN = 'Não é possível publicar serviço em um tipo que a conta não escolheu.'
 const TYPE_INACTIVE = 'Não é possível publicar serviço em um tipo inativo.'
@@ -36,8 +38,9 @@ export type MenuOffer = {
     is_active: boolean
     professional_type_id: string | null
     professional_type_name: string | null
-    prices: { small: number | null, medium: number | null, large: number | null }
-    durations_minutes: { small: number | null, medium: number | null, large: number | null }
+    species: ServiceSpecies[]
+    prices: { small: number | null, medium: number | null, large: number | null, cat: number | null }
+    durations_minutes: { small: number | null, medium: number | null, large: number | null, cat: number | null }
 }
 
 export type ProviderMenu = {
@@ -89,7 +92,10 @@ export const readProviderMenu = async (providerId: string, client?: PoolClient):
             provider_services.price_large,
             provider_services.duration_small_minutes,
             provider_services.duration_medium_minutes,
-            provider_services.duration_large_minutes
+            provider_services.duration_large_minutes,
+            provider_services.species,
+            provider_services.price_cat,
+            provider_services.duration_cat_minutes
         FROM ${providerServices}
         LEFT JOIN services ON services.id = provider_services.service_id
         LEFT JOIN categories AS service_category ON service_category.id = services.category_id
@@ -138,15 +144,18 @@ export const readProviderMenu = async (providerId: string, client?: PoolClient):
             is_active: row.is_active as boolean,
             professional_type_id: row.professional_type_id as string | null,
             professional_type_name: row.professional_type_name as string | null,
+            species: row.species as ServiceSpecies[],
             prices: {
                 small: asNumber(row.price_small),
                 medium: asNumber(row.price_medium),
                 large: asNumber(row.price_large),
+                cat: asNumber(row.price_cat),
             },
             durations_minutes: {
                 small: asNumber(row.duration_small_minutes),
                 medium: asNumber(row.duration_medium_minutes),
                 large: asNumber(row.duration_large_minutes),
+                cat: asNumber(row.duration_cat_minutes),
             },
         })),
         suggestions: suggestions.rows as ProviderMenu['suggestions'],
@@ -199,24 +208,35 @@ const assertOffer = async (client: PoolClient, providerId: string, offer: SaveMe
         offer.durations_minutes?.medium ?? null,
         offer.durations_minutes?.large ?? null,
     ]
-    for (const price of prices) {
+    const catPrice = offer.prices?.cat ?? null
+    const catDuration = offer.durations_minutes?.cat ?? null
+    for (const price of [...prices, catPrice]) {
         if (price != null && (price <= 0 || price > 100000 || !hasTwoDecimals(price))) {
             throw new AppError(INVALID_MONEY, 400)
         }
     }
-    if (offer.is_active && (!description || prices.some(price => price == null) || durations.some(duration => duration == null))) {
+    // Plano 074: só as espécies marcadas precisam estar completas; o valor da não marcada fica guardado.
+    const dog = offer.species.includes('dog')
+    const cat = offer.species.includes('cat')
+    if (offer.is_active && dog && (!description || prices.some(price => price == null) || durations.some(duration => duration == null))) {
         throw new AppError(COMPLETE, 400)
     }
+    if (offer.is_active && cat && (!description || catPrice == null || catDuration == null)) {
+        throw new AppError(COMPLETE_CAT, 400)
+    }
 
-    const priced = prices.filter((price): price is number => price != null && price > 0)
+    const priced = [...(dog ? prices : []), ...(cat ? [catPrice] : [])].filter((price): price is number => price != null && price > 0)
     return {
         customName,
         serviceId,
         categoryId,
         description,
         typeId: offer.professional_type_id ?? null,
+        species: offer.species,
         prices,
         durations,
+        catPrice,
+        catDuration,
         price: priced.length ? Math.min(...priced) : null,
     }
 }
@@ -275,6 +295,9 @@ const writeMenu = async (client: PoolClient, providerId: string, offers: SaveMen
                         duration_small_minutes = ${prepared.durations[0]},
                         duration_medium_minutes = ${prepared.durations[1]},
                         duration_large_minutes = ${prepared.durations[2]},
+                        species = ${sql.param(prepared.species)}::text[],
+                        price_cat = ${prepared.catPrice},
+                        duration_cat_minutes = ${prepared.catDuration},
                         updated_at = NOW()
                     WHERE ${providerServices.id} = ${offer.id} AND ${providerServices.provider_id} = ${providerId}
                 `)
@@ -283,12 +306,14 @@ const writeMenu = async (client: PoolClient, providerId: string, offers: SaveMen
                     INSERT INTO ${providerServices} (
                         provider_id, service_id, custom_name, category_id, professional_type_id,
                         description, is_active, price, price_small, price_medium, price_large,
-                        duration_small_minutes, duration_medium_minutes, duration_large_minutes
+                        duration_small_minutes, duration_medium_minutes, duration_large_minutes,
+                        species, price_cat, duration_cat_minutes
                     ) VALUES (
                         ${providerId}, ${prepared.serviceId}, ${prepared.customName}, ${prepared.categoryId}, ${prepared.typeId},
                         ${prepared.description}, ${offer.is_active}, ${prepared.price},
                         ${prepared.prices[0]}, ${prepared.prices[1]}, ${prepared.prices[2]},
-                        ${prepared.durations[0]}, ${prepared.durations[1]}, ${prepared.durations[2]}
+                        ${prepared.durations[0]}, ${prepared.durations[1]}, ${prepared.durations[2]},
+                        ${sql.param(prepared.species)}::text[], ${prepared.catPrice}, ${prepared.catDuration}
                     )
                 `)
             }

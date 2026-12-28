@@ -55,7 +55,7 @@ export type AdminUserDetail = {
         suspended_by_name: string | null
     } | null
     last_notice: { status: NoticeStatus, recorded_at: string } | null
-    pets: { id: string, name: string, species: string, breed: string, size: string, age_years: number }[] | null
+    pets: { id: string, name: string, species: string, breed: string, size: string | null, age_years: number }[] | null
     provider: {
         id: string
         is_verified: boolean
