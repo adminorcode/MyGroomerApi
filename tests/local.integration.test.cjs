@@ -278,7 +278,7 @@ test('reschedule keeps an appointment whose pet still has no weight',async()=>{
 })
 
 test('local booking can be confirmed and cancelled without any payment',async()=>{
-    const pet=await request('/pets','POST',{name:'Pet do agendamento',species:'cat',breed:'SRD',size:'small',age_years:2,weight_kg:4.5,vaccination_status:'up_to_date'},tutor)
+    const pet=await request('/pets','POST',{name:'Pet do agendamento',species:'dog',breed:'SRD',size:'small',age_years:2,weight_kg:4.5,vaccination_status:'up_to_date'},tutor)
     assert.equal(pet.status,201)
     created.pets.push(pet.body.data.id)
     const scheduledAt=await nextSlot(pet.body.data.id, 7)

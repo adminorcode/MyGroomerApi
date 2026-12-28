@@ -22,7 +22,7 @@ type PetRow = {
     name: string
     species: 'dog' | 'cat' | 'other'
     breed: string
-    size: 'small' | 'medium' | 'large'
+    size: 'small' | 'medium' | 'large' | null
     age_years: number
     photo_url: string | null
     photo_id: string | null

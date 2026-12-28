@@ -1,5 +1,5 @@
 import {z} from 'zod'
-import { MomoProvider, PayoutMethod } from './provider.types'
+import { MomoProvider, PayoutMethod, SERVICE_SPECIES } from './provider.types'
 import { MAX_AREA_ITEMS, STATE_CODES, placeKey } from './service-area'
 
 export const registerProviderSchema = z.object({
@@ -55,9 +55,17 @@ export const registerProviderSchema = z.object({
 })
 
 
+const NEED_SPECIES = 'Escolha ao menos uma espécie atendida.'
+
+const serviceSpeciesSchema = z.array(z.enum(SERVICE_SPECIES, { error: 'Espécie inválida' }), { error: NEED_SPECIES })
+    .min(1, NEED_SPECIES)
+    .refine(items => new Set(items).size === items.length, 'Não repita a espécie')
+    .transform(items => SERVICE_SPECIES.filter(item => items.includes(item)))
+
 export const addProviderServiceSchema = z.object({
     service_id: z.uuid('Serviço inválido'),
-    price: z.number().positive('O preço deve ser maior que zero')
+    price: z.number().positive('O preço deve ser maior que zero'),
+    species: serviceSpeciesSchema,
 })
 
 export const updateProviderServiceSchema = z.object({
@@ -76,6 +84,7 @@ export const coverageSearchSchema = z.object({
     ),
     service_id: z.preprocess(blankToUndefined, z.uuid('Serviço inválido').optional()),
     category_id: z.preprocess(blankToUndefined, z.uuid('Modalidade inválida').optional()),
+    species: z.preprocess(blankToUndefined, z.enum(SERVICE_SPECIES, { error: 'Espécie inválida' }).optional()),
     q: z.preprocess(
         blankTextToUndefined,
         z.string().trim().min(1, 'Informe o nome, o tipo ou o serviço').max(100, 'A busca deve ter no máximo 100 caracteres').optional(),
@@ -108,15 +117,18 @@ export const menuOfferSchema = z.object({
     professional_type_id: z.uuid('Tipo de profissional inválido').nullable().optional(),
     description: z.string().trim().max(500, 'A descrição deve ter no máximo 500 caracteres').nullable().optional(),
     is_active: z.boolean(),
+    species: serviceSpeciesSchema,
     prices: z.object({
         small: menuPrice,
         medium: menuPrice,
         large: menuPrice,
+        cat: menuPrice,
     }).partial().optional(),
     durations_minutes: z.object({
         small: menuMinutes,
         medium: menuMinutes,
         large: menuMinutes,
+        cat: menuMinutes,
     }).partial().optional(),
 }).strict()
 

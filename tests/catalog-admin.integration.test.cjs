@@ -67,6 +67,7 @@ const payloadOf = offer => ({
     professional_type_id: offer.professional_type_id,
     description: offer.description,
     is_active: offer.is_active,
+    species: offer.species,
     prices: offer.prices,
     durations_minutes: offer.durations_minutes,
 })

@@ -99,7 +99,8 @@ export const listProvidersServing = async (customer: Coordinates, locate: () => 
 
 /**
  * Roda antes da transação do pedido: a chamada externa não pode segurar a trava da agenda.
- * Pet de outro tutor, oferta inativa ou profissional não aprovado serão recusados depois, então não consultam o mapa.
+ * Pet de outro tutor ou de espécie não atendida, oferta inativa e profissional não aprovado serão recusados depois,
+ * então não consultam o mapa.
  */
 export const locateBookingPlace = async (
     request: { providerServiceId: string, petId: string, customerId: string },
@@ -113,6 +114,7 @@ export const locateBookingPlace = async (
         JOIN pets ON pets.id = ${request.petId} AND pets.owner_id = ${request.customerId}
         WHERE ${providerServices.id} = ${request.providerServiceId}
           AND ${providerServices.is_active}
+          AND pets.species::text = ANY(${providerServices.species})
           AND ${providers.is_verified} IS TRUE
         LIMIT 1
     `)

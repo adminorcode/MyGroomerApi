@@ -130,7 +130,7 @@ before(async () => {
     )
     await pool.query(
         `INSERT INTO pets(id, owner_id, name, species, breed, size, age_years) VALUES
-         ($1,$2,'Thor','dog','Vira-lata','medium',4), ($3,$4,'Mia','cat','SRD','small',2)`,
+         ($1,$2,'Thor','dog','Vira-lata','medium',4), ($3,$4,'Mia','cat','SRD',NULL,2)`,
         [ids.pet, ids.author, ids.otherPet, ids.other],
     )
     await pool.query(

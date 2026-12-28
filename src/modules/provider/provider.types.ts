@@ -38,6 +38,10 @@ export type CreateProvider = {
     service_area?: string
 }
 
+/** Plano 074: espécies que um serviço pode atender. */
+export const SERVICE_SPECIES = ['dog', 'cat'] as const
+export type ServiceSpecies = typeof SERVICE_SPECIES[number]
+
 export interface ProviderService {
     id: string
     provider_id: string
@@ -51,6 +55,9 @@ export interface ProviderService {
     duration_small_minutes?: number | null
     duration_medium_minutes?: number | null
     duration_large_minutes?: number | null
+    species: ServiceSpecies[]
+    price_cat?: number | null
+    duration_cat_minutes?: number | null
     created_at?: string
     updated_at?: string
 }
@@ -59,6 +66,7 @@ export type CreateProviderService = {
     provider_id: string
     service_id: string
     price?: number
+    species?: ServiceSpecies[]
 }
 
 // Oferta do groomer que passou pelos filtros da busca de cobertura.
@@ -67,6 +75,7 @@ export type CoverageService = {
     service_id: string | null
     service_name: string
     price: number
+    species: ServiceSpecies[]
 }
 
 // Um item por groomer. id/service_id/service_name/price referem-se ao serviço de menor preço.
@@ -100,7 +109,11 @@ import type { PublicTravelFee } from './travel-fee'
 export type PublicProfileService = {
     id: string
     name: string
+    /** Menor preço entre as espécies atendidas. */
     price: number
+    species: ServiceSpecies[]
+    /** Menor preço de cada espécie; nulo na espécie não atendida. */
+    price_from: Record<ServiceSpecies, number | null>
 }
 
 export type PublicProfileArea = {
