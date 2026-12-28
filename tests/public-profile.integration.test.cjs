@@ -121,6 +121,7 @@ test('public profile lists active services, base price, reputation and attendanc
             professional_type_id: groomerType.id,
             description: 'Hidratação demonstrativa do perfil',
             is_active: true,
+            species: ['dog'],
             prices: { small: 30, medium: 45, large: 70 },
             durations_minutes: { small: 20, medium: 30, large: 40 },
         }],

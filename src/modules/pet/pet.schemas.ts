@@ -55,7 +55,8 @@ export const savePetSchema = z.object({
     name: z.string({ error: 'Informe o nome do pet' }).trim().min(1, 'Informe o nome do pet').max(60, 'O nome deve ter no máximo 60 caracteres'),
     species: z.enum(PET_SPECIES, { error: 'Informe a espécie' }),
     breed: z.string({ error: 'Informe a raça' }).trim().min(1, 'Informe a raça').max(80, 'A raça deve ter no máximo 80 caracteres'),
-    size: z.enum(PET_SIZES, { error: 'Informe o porte' }),
+    // Plano 074: gato não tem porte. O app já instalado ainda o envia, e o controller o descarta.
+    size: z.enum(PET_SIZES, { error: 'Informe o porte' }).nullable().optional(),
     age_years: z.number({ error: 'Informe a idade em anos' }).int('Informe a idade em anos').min(0, 'A idade não pode ser negativa').max(40, 'Informe uma idade de até 40 anos'),
     weight_kg: z.number({ error: 'Informe o peso em kg' })
         .gt(0, 'O peso precisa ser maior que zero')
@@ -64,6 +65,11 @@ export const savePetSchema = z.object({
     photo: publicPhotoSchema.optional(),
     vaccination_status: z.enum(VACCINATION_STATUSES, { error: 'Informe a vacinação' }),
     care: petCareSchema.optional(),
+}).refine(pet => pet.species === 'cat' || pet.size != null, {
+    path: ['size'],
+    message: 'Informe o porte',
+    // Roda mesmo com outros campos inválidos, para a resposta trazer todos os erros juntos.
+    when: ({ value }) => typeof value === 'object' && value !== null,
 })
 
 export const petIdSchema = z.object({

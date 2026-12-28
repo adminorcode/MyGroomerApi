@@ -11,7 +11,7 @@ export const pets = pgTable('pets', {
     name: varchar('name', { length: 60 }).notNull(),
     species: petSpecies('species').notNull(),
     breed: varchar('breed', { length: 80 }).notNull(),
-    size: petSize('size').notNull(),
+    size: petSize('size'),
     age_years: integer('age_years').notNull(),
     photo_url: varchar('photo_url', { length: 2048 }),
     weight_kg: numeric('weight_kg', { precision: 6, scale: 2 }),
@@ -28,6 +28,7 @@ export const pets = pgTable('pets', {
     check('pets_breed_not_blank', sql`(btrim(${table.breed}) <> '')`),
     check('pets_weight_kg_check', sql`(${table.weight_kg} IS NULL) OR ((${table.weight_kg} > 0) AND (${table.weight_kg} <= 999.99))`),
     check('pets_vaccination_status_check', sql`(${table.vaccination_status} IS NULL) OR (${table.vaccination_status} IN ('up_to_date', 'not_up_to_date', 'unknown'))`),
+    check('pets_size_by_species', sql`(${table.species} = 'cat') = (${table.size} IS NULL)`),
     check('pets_photo_pair', sql`((${table.photo} IS NULL) AND (${table.photo_mime} IS NULL) AND (${table.photo_id} IS NULL)) OR ((${table.photo} IS NOT NULL) AND (${table.photo_mime} IN ('image/jpeg', 'image/png')) AND (${table.photo_id} IS NOT NULL))`),
 ])
 

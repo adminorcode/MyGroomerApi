@@ -80,7 +80,7 @@ before(async () => {
     await pool.query(`INSERT INTO pets(id, owner_id, name, species, breed, size, age_years, weight_kg, photo_url)
         VALUES ($1,$2,'Pet medium','dog','SRD','medium',3,12,$3)`, [ids.medium, ids.tutor, petPhoto])
     await pool.query(`INSERT INTO pets(id, owner_id, name, species, breed, size, age_years, weight_kg, photo_url)
-        VALUES ($1,$2,'Pet alheio','cat','SRD','small',3,4,$3)`, [ids.foreignPet, ids.professional, petPhoto])
+        VALUES ($1,$2,'Pet alheio','cat','SRD',NULL,3,4,$3)`, [ids.foreignPet, ids.professional, petPhoto])
     const tutor = await request('/auth/login', 'POST', { email: emails.tutor, password: 'admin' }, null)
     const professional = await request('/auth/login', 'POST', { email: emails.professional, password: 'admin' }, null)
     assert.equal(tutor.status, 200)

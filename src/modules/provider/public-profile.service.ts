@@ -3,9 +3,10 @@ import { AppError } from '../../shared/errors'
 import { col, execute, sql } from '../../shared/db/drizzle'
 import { withTransaction } from '../../shared/db/transaction'
 import { minutesToClock } from './weekly-availability.slots'
-import { PublicProfile, PublicProfileArea } from './provider.types'
+import { PublicProfile, PublicProfileArea, ServiceSpecies } from './provider.types'
 import { MAX_GALLERY_PHOTOS, PublicDescriptionInput, PublicPhotoInput } from './public-profile.schemas'
 import { providerGalleryPhotos, providerServices, providerWeekdays, providers } from './provider.table'
+import { speciesPriceSql } from './species-price'
 import { publicTravelFee } from './travel-fee'
 import { readServiceAreas } from './service-area.service'
 
@@ -61,7 +62,10 @@ export const presentPublicProfile = async (providerId: string): Promise<PublicPr
         SELECT
             ${providerServices.id} AS id,
             COALESCE(NULLIF(btrim(${providerServices.custom_name}), ''), services.name) AS name,
-            ${providerServices.price} AS price
+            ${providerServices.price} AS price,
+            ${providerServices.species} AS species,
+            ${speciesPriceSql.dog} AS price_dog,
+            ${speciesPriceSql.cat} AS price_cat
         FROM ${providerServices}
         LEFT JOIN services ON services.id = ${providerServices.service_id}
         WHERE ${providerServices.provider_id} = ${providerId}
@@ -119,7 +123,17 @@ export const presentPublicProfile = async (providerId: string): Promise<PublicPr
         services: services.rows.flatMap(service => {
             const price = Number(service.price)
             if (!service.name || !Number.isFinite(price) || price <= 0) return []
-            return [{ id: service.id as string, name: service.name as string, price }]
+            const species = service.species as ServiceSpecies[]
+            return [{
+                id: service.id as string,
+                name: service.name as string,
+                price,
+                species,
+                price_from: {
+                    dog: species.includes('dog') ? Number(service.price_dog) : null,
+                    cat: species.includes('cat') ? Number(service.price_cat) : null,
+                },
+            }]
         }),
     }
 }

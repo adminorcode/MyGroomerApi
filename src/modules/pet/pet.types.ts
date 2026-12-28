@@ -26,7 +26,8 @@ export type Pet = {
     name: string
     species: PetSpecies
     breed: string
-    size: PetSize
+    /** Nulo para gato, que tem porte único (plano 074). */
+    size: PetSize | null
     age_years: number
     photo_url: string | null
     photo_id: string | null
@@ -42,7 +43,7 @@ export type SavePetInput = {
     name: string
     species: PetSpecies
     breed: string
-    size: PetSize
+    size: PetSize | null
     age_years: number
     weight_kg: number
     photo: { mime_type: 'image/jpeg' | 'image/png', bytes: Buffer } | null

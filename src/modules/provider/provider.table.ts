@@ -88,6 +88,9 @@ export const providerServices = pgTable('provider_services', {
     duration_small_minutes: integer('duration_small_minutes'),
     duration_medium_minutes: integer('duration_medium_minutes'),
     duration_large_minutes: integer('duration_large_minutes'),
+    species: text('species').array().notNull().default(sql`'{dog}'`),
+    price_cat: numeric('price_cat'),
+    duration_cat_minutes: integer('duration_cat_minutes'),
 }, (table) => [
     uniqueIndex('provider_services_provider_id_service_id_key').on(table.provider_id, table.service_id),
     uniqueIndex('provider_services_custom_name_idx').on(table.provider_id, sql`lower(btrim(${table.custom_name}))`).where(sql`${table.custom_name} IS NOT NULL`),
@@ -98,6 +101,9 @@ export const providerServices = pgTable('provider_services', {
     check('provider_services_duration_small_check', sql`${table.duration_small_minutes} IS NULL OR (${table.duration_small_minutes} >= 1 AND ${table.duration_small_minutes} <= 600)`),
     check('provider_services_duration_medium_check', sql`${table.duration_medium_minutes} IS NULL OR (${table.duration_medium_minutes} >= 1 AND ${table.duration_medium_minutes} <= 600)`),
     check('provider_services_duration_large_check', sql`${table.duration_large_minutes} IS NULL OR (${table.duration_large_minutes} >= 1 AND ${table.duration_large_minutes} <= 600)`),
+    check('provider_services_species_check', sql`cardinality(${table.species}) >= 1 AND ${table.species} <@ ARRAY['dog', 'cat']::text[]`),
+    check('provider_services_price_cat_check', sql`${table.price_cat} IS NULL OR ${table.price_cat} > 0`),
+    check('provider_services_duration_cat_check', sql`${table.duration_cat_minutes} IS NULL OR (${table.duration_cat_minutes} >= 1 AND ${table.duration_cat_minutes} <= 600)`),
 ])
 
 export const providerRegistrations = pgTable('provider_registrations', {

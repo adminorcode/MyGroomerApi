@@ -34,7 +34,7 @@ import { recordCoverageSearch } from '../admin-metrics/search-log'
 
 // Create a Provider Service
 export const createProviderService = async (req: Request, res: Response) => {
-    const providerServiceData: Omit<CreateProviderService, 'provider_id'> = req.body
+    const providerServiceData = req.body as Parameters<typeof insertProviderService>[1]
 
     if(!req.user){
         throw new AppError('Não autorizado', 401)
@@ -170,6 +170,7 @@ export const searchCoverage = async (req: Request, res: Response) => {
         customerId: req.user.id,
         serviceId: query.service_id,
         categoryId: query.category_id,
+        species: query.species,
         text: query.q,
     })
     // 068: registro da busca do tutor para as métricas do beta. Sem usuário, endereço nem coordenadas;

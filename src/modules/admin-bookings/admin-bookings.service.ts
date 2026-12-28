@@ -124,6 +124,7 @@ export type AdminBookingDetail = AdminBookingListItem & {
         name: string
         species: string
         breed: string
+        /** Vazio para gato: o app já instalado quebra com nulo. */
         size: string
         age_years: number | null
         weight_kg: number | null
